@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relay: One-Pager</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 210mm; height: 297mm; }
+  body {
+    background: #f3f0eb; color: #1d1d1f;
+    font: 9.3pt/1.42 Georgia, "Times New Roman", serif;
+    padding: 12mm 14mm 9mm;
+    display: flex; flex-direction: column;
+  }
+  h1 { font-size: 26pt; line-height: 1.06; font-weight: 700; letter-spacing: -0.3px; }
+  h1 em { font-style: italic; color: #4b2bd6; }
+  h2 {
+    font: 700 7.9pt/1.2 "Segoe UI", Arial, sans-serif; letter-spacing: .9px;
+    text-transform: uppercase; margin-bottom: 1.3mm;
+  }
+  .kicker { font: 600 7.6pt "Segoe UI", Arial, sans-serif; letter-spacing: 1.2px; text-transform: uppercase; color: #4b2bd6; margin-bottom: 2mm; }
+  .sub { margin-top: 2.5mm; font-size: 9.4pt; color: #444; }
+
+  .hero { display: grid; grid-template-columns: 88mm 1fr; gap: 8mm; align-items: center; }
+  .diagram { background: #1d1d1f; border-radius: 2mm; padding: 3mm 3.5mm; }
+  .diagram svg { display: block; width: 100%; height: auto; }
+
+  .cols { display: grid; grid-template-columns: 1fr 1.08fr; gap: 8mm; margin-top: 6mm; }
+  section { margin-bottom: 4mm; }
+  ul { list-style: none; }
+  li { position: relative; padding-left: 3.6mm; margin-bottom: 1.9mm; }
+  li::before { content: ""; position: absolute; left: 0; top: 1.75mm; width: 1.5mm; height: 1.5mm; background: #1d1d1f; border-radius: 50%; }
+  .trade { color: #6a6a6a; font-style: italic; }
+  code { font: 8.2pt Consolas, "Courier New", monospace; background: #e6e1d8; padding: 0 .8mm; border-radius: .6mm; }
+  .states { font: 8.2pt/1.4 Consolas, monospace; background: #e6e1d8; padding: 1.6mm 2.5mm; border-radius: 1mm; margin-top: 1.3mm; }
+
+  /* build plan */
+  .phases { display: grid; grid-template-columns: repeat(9, 1fr); gap: 1.6mm; margin-top: 1mm; }
+  .ph { background: #fff; border: .3mm solid #d6d0c4; border-radius: 1mm; padding: 1.8mm 1.6mm; font: 7.8pt/1.3 "Segoe UI", Arial, sans-serif; }
+  .ph b { display: block; font-size: 9.2pt; color: #4b2bd6; }
+  .ph.core { border-color: #4b2bd6; }
+  .legend { font: 7.8pt "Segoe UI", Arial, sans-serif; color: #6a6a6a; margin-top: 1.5mm; }
+
+  .cta { background: #1d1d1f; color: #f3f0eb; padding: 4.5mm 6mm; margin-top: 4mm; text-align: center; }
+  .cta h2 { color: #fff; margin-bottom: 2mm; }
+  .proofs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; font-size: 9pt; line-height: 1.35; }
+  .proofs b { display: block; color: #b9a8ff; font-family: "Segoe UI", Arial, sans-serif; font-size: 8.6pt; margin-bottom: .8mm; }
+
+  footer { margin-top: auto; text-align: center; font: 8pt "Segoe UI", Arial, sans-serif; color: #555; padding-top: 2.5mm; }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="diagram">
+    <svg viewBox="0 0 360 200" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker>
+      </defs>
+      <g fill="none" stroke="#9a9a9a" stroke-width="1.3" marker-end="url(#a)">
+        <path d="M120,24 H146"/>
+        <path d="M268,24 H290 V48"/>
+        <path d="M300,74 V92"/>
+        <path d="M268,105 H244"/>
+        <path d="M184,118 V146"/>
+        <path d="M312,118 V144"/>
+        <path d="M128,159 H96"/>
+      </g>
+      <g font-size="8.5" fill="#bdbdbd">
+        <text x="190" y="137">approved</text>
+        <text x="242" y="130">refund</text>
+        <text x="317" y="135">other</text>
+      </g>
+      <g>
+        <rect x="6" y="8" width="114" height="32" rx="5" fill="#2e2e33" stroke="#555"/>
+        <text x="63" y="28" fill="#fff" text-anchor="middle">Webhook trigger</text>
+        <rect x="148" y="8" width="120" height="32" rx="5" fill="#2e2e33" stroke="#555"/>
+        <text x="208" y="28" fill="#fff" text-anchor="middle">http_request: order</text>
+        <rect x="244" y="50" width="110" height="24" rx="5" fill="#4b2bd6"/>
+        <text x="299" y="66" fill="#fff" text-anchor="middle" font-weight="600">ai: classify ✓schema</text>
+        <rect x="270" y="92" width="84" height="26" rx="5" fill="#2e2e33" stroke="#555"/>
+        <text x="312" y="109" fill="#fff" text-anchor="middle">condition</text>
+        <rect x="126" y="92" width="116" height="26" rx="5" fill="#2e2e33" stroke="#e8a33d" stroke-width="1.5"/>
+        <text x="184" y="109" fill="#ffd28a" text-anchor="middle" font-weight="600">approval (human)</text>
+        <rect x="130" y="146" width="108" height="26" rx="5" fill="#2e2e33" stroke="#e05a4f" stroke-width="1.5"/>
+        <text x="184" y="163" fill="#ffb3ad" text-anchor="middle" font-weight="600">order_action 🔒</text>
+        <rect x="268" y="146" width="88" height="26" rx="5" fill="#2e2e33" stroke="#555"/>
+        <text x="312" y="163" fill="#fff" text-anchor="middle">notify team</text>
+        <rect x="6" y="146" width="88" height="26" rx="5" fill="#2e2e33" stroke="#555"/>
+        <text x="50" y="163" fill="#fff" text-anchor="middle">notify customer</text>
+      </g>
+      <text x="6" y="192" fill="#9a9a9a" font-size="8.6">Every step checkpointed · side effects carry key {run_id}:{node_id}:{seq}</text>
+    </svg>
+  </div>
+  <div>
+    <div class="kicker">Capstone · Relay</div>
+    <h1>Run <em>AI</em> Workflows That Survive Crashes</h1>
+    <p class="sub">A durable workflow engine where AI can make judgment calls but can't break the rules.</p>
+  </div>
+</div>
+
+<div class="cols">
+  <div>
+    <section>
+      <h2>What it is</h2>
+      <p>Relay is a workflow orchestration engine. Users define workflows as connected, typed nodes, trigger them from webhooks or APIs, and Relay runs them step by step in the background with a complete trace of every run.</p>
+    </section>
+    <section>
+      <h2>The problem</h2>
+      <p>Ops processes such as refunds, approvals and triage span many steps and external calls. Ad-hoc scripts break halfway: one crash can issue a refund <i>twice</i>, or never. AI raises the risk, because model output can be malformed or manipulated through prompt injection.</p>
+    </section>
+    <section>
+      <h2>The solution</h2>
+      <p>A Spring Boot API and a background worker on <b>PostgreSQL</b>, the system of record <i>and</i> the work queue. Each run snapshots its published workflow, executes one node at a time, and checkpoints every step in a transaction. The <b>engine</b>, not the prompt, enforces approval gates, schema checks and a max-step cap. A simple console shows workflows, runs, step traces and pending approvals.</p>
+      <div class="states">queued → running ⇄ waiting_approval<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ succeeded | failed | cancelled</div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Key design decisions &amp; trade-offs</h2>
+      <ul>
+        <li><b>Postgres as the work queue.</b> Workers claim runs with <code>FOR UPDATE SKIP LOCKED</code>, so the job <i>is</i> the run row and there is no dual write. <span class="trade">Trade-off: polling and a lower ceiling than a broker. Design target: <b>10 runs/s, 100 runs in flight</b>, 1-second poll interval. Temporal uses the same database-backed model.</span></li>
+        <li><b>Exactly-once = at-least-once + idempotency.</b> Worker leases expire on a crash and another worker resumes from the last checkpoint. Side effects send <code>{run_id}:{node_id}:{seq}</code>: the same on every retry, new on each loop pass. The receiver replays its stored response instead of acting twice.</li>
+        <li><b>Durable timers.</b> <code>delay</code> and <code>approval</code> park the run (<code>next_run_at</code>) instead of holding a thread.</li>
+        <li><b>Engine-enforced AI safety.</b> AI sits behind an adapter and its output is validated against a JSON schema (one retry, then the run fails). Sensitive nodes need an approved record in the database, so prompt injection can't bypass them.</li>
+        <li><b>JPA done right.</b> Hibernate entities with JSONB columns, <code>@Version</code> optimistic locking, Flyway-owned schema, <code>open-in-view</code> off.</li>
+        <li><b>Tested against real infrastructure.</b> JUnit 5 + Testcontainers spin up real Postgres. Tests cover publish validation, template resolution, schema enforcement, idempotency and guardrails.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<section>
+  <h2>Build plan: incremental, one working demo per phase</h2>
+  <div class="phases">
+    <div class="ph core"><b>0</b>Skeleton, DB, seed data</div>
+    <div class="ph core"><b>1</b>Workflows &amp; publish validation</div>
+    <div class="ph core"><b>2</b>Triggers, auth &amp; snapshots</div>
+    <div class="ph core"><b>3</b>Worker, nodes, idempotency, step cap</div>
+    <div class="ph"><b>4</b>Approval gates</div>
+    <div class="ph"><b>5</b>AI node &amp; guardrails</div>
+    <div class="ph"><b>6</b>Kill-and-resume proof</div>
+    <div class="ph"><b>7</b>Console UI</div>
+    <div class="ph"><b>8</b>README, report, video</div>
+  </div>
+  <p class="legend">Outlined phases form the backbone. Durability is designed in phase 3 and proven in phase 6. Out of scope: sharding, a message broker, multi-user permissions.</p>
+</section>
+
+<div class="cta">
+  <h2>Definition of done: four live proofs</h2>
+  <div class="proofs">
+    <div><b>kill -9 the worker</b>Run resumes with zero duplicate side effects</div>
+    <div><b>Injection payload</b>Approval gate still required</div>
+    <div><b>Malformed AI output</b>Caught by schema validation</div>
+    <div><b>Runaway loop</b>Stopped at the step cap</div>
+  </div>
+</div>
+
+<footer>Airtribe Capstone &nbsp;|&nbsp; Java 25 · Spring Boot 4 · JPA / Hibernate 7 · PostgreSQL 18 · Flyway · Testcontainers · Docker</footer>
+
+</body>
+</html>

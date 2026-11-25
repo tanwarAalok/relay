@@ -1,0 +1,26 @@
+# Capstone pack defaults
+__pycache__/
+.DS_Store
+*.sqlite
+*.sqlite3
+*.db
+
+# Java / Gradle
+.gradle/
+build/
+out/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local env & secrets
+.env
+*.local.*
+
+# Source PDFs / references kept outside the repo
+*.pdf
+!docs/Relay-One-Pager.pdf
+*.jpeg
