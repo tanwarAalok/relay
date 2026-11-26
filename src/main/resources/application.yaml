@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: relay
+  jpa:
+    # Never hold a DB connection open for the whole HTTP request (avoids lazy-loading surprises in views).
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that entities match it.
+      ddl-auto: validate
+    properties:
+      # Store and read timestamps as UTC regardless of the JVM or OS zone.
+      hibernate.jdbc.time_zone: UTC
+  docker:
+    compose:
+      # Leave Postgres running when the app stops, so restarts are fast and data survives.
+      lifecycle-management: start-only
+
+relay:
+  seed:
+    workflows-file: data/seed_workflows.json

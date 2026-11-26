@@ -1,0 +1,22 @@
+# Local development infrastructure.
+# Spring Boot's docker-compose support starts this automatically on `./gradlew bootRun`.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay
+    ports:
+      - "5432:5432"
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/, so mount the parent.
+      - relay-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  relay-pgdata:
