@@ -28,9 +28,12 @@ class WorkflowSeederTests {
 
         assertThat(all).extracting(Workflow::getId).containsExactlyInAnyOrderElementsOf(SEED_IDS);
         assertThat(all).allSatisfy(wf -> {
-            assertThat(wf.getStatus()).isEqualTo(WorkflowStatus.PUBLISHED);
-            assertThat(wf.getDefinition().path("entry").isString()).isTrue();
-            assertThat(wf.getDefinition().path("nodes").isArray()).isTrue();
+            assertThat(wf.status()).isEqualTo(WorkflowStatus.PUBLISHED);
+            assertThat(wf.hasDraft()).isFalse();
+            assertThat(wf.publishedDefinition()).hasValueSatisfying(def -> {
+                assertThat(def.path("entry").isString()).isTrue();
+                assertThat(def.path("nodes").isArray()).isTrue();
+            });
         });
     }
 

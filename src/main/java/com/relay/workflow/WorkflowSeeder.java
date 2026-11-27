@@ -57,7 +57,7 @@ class WorkflowSeeder implements ApplicationRunner {
             }
             String id = definition.required("id").asString();
             if (!workflows.existsById(id)) {
-                workflows.save(Workflow.fromDefinition(definition, WorkflowStatus.PUBLISHED));
+                workflows.save(Workflow.newPublished(definition));
                 created++;
             }
         }

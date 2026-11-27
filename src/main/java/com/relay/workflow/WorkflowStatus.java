@@ -1,7 +1,12 @@
 package com.relay.workflow;
 
-/** Draft workflows can be edited; published ones are frozen and runnable. */
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+/**
+ * Draft: never published, so it can't be triggered yet. Published: has a frozen, runnable
+ * definition (it may also carry unpublished draft edits).
+ */
 public enum WorkflowStatus {
-    DRAFT,
-    PUBLISHED
+    @JsonProperty("draft") DRAFT,
+    @JsonProperty("published") PUBLISHED
 }
