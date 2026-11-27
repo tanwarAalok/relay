@@ -3,7 +3,7 @@ package com.relay.workflow;
 import java.time.Instant;
 import tools.jackson.databind.JsonNode;
 
-/** Full workflow view: both definitions, so an editor sees what runs and what is pending. */
+/** Full workflow view: both definitions, so an editor sees what runs and what is pending. Secrets are masked. */
 public record WorkflowResponse(
         String id,
         String name,
@@ -23,8 +23,8 @@ public record WorkflowResponse(
                 workflow.getDescription(),
                 workflow.status(),
                 workflow.hasDraft(),
-                workflow.publishedDefinition().orElse(null),
-                workflow.draftDefinition().orElse(null),
+                SecretMasking.masked(workflow.publishedDefinition().orElse(null)),
+                SecretMasking.masked(workflow.draftDefinition().orElse(null)),
                 workflow.getVersion(),
                 workflow.getCreatedAt(),
                 workflow.getUpdatedAt());

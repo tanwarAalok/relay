@@ -22,6 +22,9 @@ class WorkflowApiTests {
     @Autowired
     MockMvcTester mvc;
 
+    @Autowired
+    WorkflowRepository workflows;
+
     /** Each test uses its own id: the database is shared across tests. */
     private static String newId() {
         return "wf_test_" + UUID.randomUUID().toString().substring(0, 8);
@@ -154,6 +157,31 @@ class WorkflowApiTests {
         assertThat(put("/workflows/" + id, definition("wf_other", "hi")))
                 .hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
                 .bodyJson().extractingPath("$.error.code").isEqualTo("id_mismatch");
+    }
+
+    @Test
+    void webhookSecretsAreMaskedInResponses() {
+        assertThat(mvc.get().uri("/workflows/wf_expense_approval").exchange())
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$.published_definition.trigger.secret").isEqualTo(SecretMasking.MASK);
+    }
+
+    @Test
+    void sendingTheMaskBackKeepsTheRealSecret() {
+        String id = newId();
+        String withSecret = """
+                {"id": "%s", "name": "Hook", "trigger": {"type": "webhook", "secret": "%s"}, "entry": "hello",
+                 "nodes": [{"id": "hello", "type": "delay", "params": {"seconds": 1}, "next": null}]}
+                """;
+        post("/workflows", withSecret.formatted(id, "whsec_real"));
+
+        // a client edits what it read: the secret it holds is the mask
+        assertThat(put("/workflows/" + id, withSecret.formatted(id, SecretMasking.MASK))).hasStatusOk();
+
+        String stored = workflows.findById(id).orElseThrow()
+                .draftDefinition().orElseThrow().path("trigger").path("secret").asString();
+        assertThat(stored).isEqualTo("whsec_real");
     }
 
     @Test

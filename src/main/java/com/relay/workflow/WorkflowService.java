@@ -58,6 +58,7 @@ public class WorkflowService {
             object.put("id", id);
         }
         requireDraftShape(definition);
+        SecretMasking.restoreMaskedSecret(definition, workflow.latestDefinition());
         if (!id.equals(definition.get("id").asString())) {
             throw new InvalidDefinitionException(new ValidationError("id_mismatch",
                     "Definition id '" + definition.get("id").asString() + "' does not match URL id '" + id + "'"));
