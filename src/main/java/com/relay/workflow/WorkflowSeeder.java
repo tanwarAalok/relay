@@ -2,6 +2,7 @@ package com.relay.workflow;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Loads the capstone's seed workflows as PUBLISHED on startup.
  *
  * <p>Idempotent: a workflow that already exists is left untouched, so restarts never
- * duplicate seeds or overwrite later edits.
+ * duplicate seeds or overwrite later edits. Seeds are validated first: an invalid seed file
+ * stops startup with a clear message instead of failing later mid-run.
  */
 @Component
 class WorkflowSeeder implements ApplicationRunner {
@@ -24,14 +26,17 @@ class WorkflowSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(WorkflowSeeder.class);
 
     private final WorkflowRepository workflows;
+    private final DefinitionValidator validator;
     private final JsonMapper jsonMapper;
     private final Path seedFile;
 
     WorkflowSeeder(
             WorkflowRepository workflows,
+            DefinitionValidator validator,
             JsonMapper jsonMapper,
             @Value("${relay.seed.workflows-file}") Path seedFile) {
         this.workflows = workflows;
+        this.validator = validator;
         this.jsonMapper = jsonMapper;
         this.seedFile = seedFile;
     }
@@ -46,6 +51,10 @@ class WorkflowSeeder implements ApplicationRunner {
         JsonNode root = jsonMapper.readTree(seedFile.toFile());
         int created = 0;
         for (JsonNode definition : root.required("workflows")) {
+            List<ValidationError> errors = validator.validate(definition);
+            if (!errors.isEmpty()) {
+                throw new IllegalStateException("Invalid seed workflow " + definition.path("id") + ": " + errors);
+            }
             String id = definition.required("id").asString();
             if (!workflows.existsById(id)) {
                 workflows.save(Workflow.fromDefinition(definition, WorkflowStatus.PUBLISHED));
