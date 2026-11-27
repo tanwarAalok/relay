@@ -16,5 +16,6 @@ spring:
       lifecycle-management: start-only
 
 relay:
+  catalog-file: data/node_catalog.json
   seed:
     workflows-file: data/seed_workflows.json
