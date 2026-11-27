@@ -10,6 +10,9 @@ spring:
     properties:
       # Store and read timestamps as UTC regardless of the JVM or OS zone.
       hibernate.jdbc.time_zone: UTC
+  jackson:
+    # The API contract uses snake_case field names (run_id, node_id, has_draft).
+    property-naming-strategy: SNAKE_CASE
   docker:
     compose:
       # Leave Postgres running when the app stops, so restarts are fast and data survives.
