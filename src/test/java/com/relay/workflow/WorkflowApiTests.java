@@ -2,25 +2,13 @@ package com.relay.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.relay.TestcontainersConfiguration;
+import com.relay.ApiTestSupport;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
-import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
-class WorkflowApiTests {
-
-    @Autowired
-    MockMvcTester mvc;
+class WorkflowApiTests extends ApiTestSupport {
 
     @Autowired
     WorkflowRepository workflows;
@@ -39,17 +27,9 @@ class WorkflowApiTests {
                 """.formatted(id, message);
     }
 
-    private MvcTestResult post(String uri, String body) {
-        return mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON).content(body).exchange();
-    }
-
-    private MvcTestResult put(String uri, String body) {
-        return mvc.put().uri(uri).contentType(MediaType.APPLICATION_JSON).content(body).exchange();
-    }
-
     @Test
     void listsSeedWorkflowsAsPublished() {
-        assertThat(mvc.get().uri("/workflows").exchange())
+        assertThat(get("/workflows"))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$[?(@.id == 'wf_expense_approval')].status")
@@ -161,7 +141,7 @@ class WorkflowApiTests {
 
     @Test
     void webhookSecretsAreMaskedInResponses() {
-        assertThat(mvc.get().uri("/workflows/wf_expense_approval").exchange())
+        assertThat(get("/workflows/wf_expense_approval"))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.published_definition.trigger.secret").isEqualTo(SecretMasking.MASK);
@@ -186,9 +166,23 @@ class WorkflowApiTests {
 
     @Test
     void unknownWorkflowIs404() {
-        assertThat(mvc.get().uri("/workflows/wf_nope").exchange())
+        assertThat(get("/workflows/wf_nope"))
                 .hasStatus(HttpStatus.NOT_FOUND)
                 .bodyJson().extractingPath("$.error.code").isEqualTo("not_found");
+    }
+
+    @Test
+    void requestsWithoutTheTokenAreRejected() {
+        assertThat(mvc.get().uri("/workflows").exchange())
+                .hasStatus(HttpStatus.UNAUTHORIZED)
+                .bodyJson().extractingPath("$.error.code").isEqualTo("unauthorized");
+        assertThat(mvc.get().uri("/workflows").header("Authorization", "Bearer wrong").exchange())
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void healthCheckNeedsNoToken() {
+        assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatusOk();
     }
 
     @Test
