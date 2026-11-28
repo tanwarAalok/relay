@@ -24,3 +24,6 @@ out/
 *.pdf
 !docs/Relay-One-Pager.pdf
 *.jpeg
+
+# Private interview prep (never committed)
+interview-notes/
