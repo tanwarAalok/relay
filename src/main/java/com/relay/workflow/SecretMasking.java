@@ -8,7 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
  * the mask keeps the stored secret. This lets a client GET, edit and PUT a workflow without
  * ever seeing, or accidentally overwriting, the real secret.
  */
-final class SecretMasking {
+public final class SecretMasking {
 
     static final String MASK = "********";
 
@@ -22,6 +22,16 @@ final class SecretMasking {
         }
         JsonNode copy = definition.deepCopy();
         ((ObjectNode) copy.get("trigger")).put("secret", MASK);
+        return copy;
+    }
+
+    /** A copy of the definition without trigger.secret, for places that never need it (run snapshots). */
+    public static JsonNode withoutSecret(JsonNode definition) {
+        if (definition == null || !definition.path("trigger").has("secret")) {
+            return definition;
+        }
+        JsonNode copy = definition.deepCopy();
+        ((ObjectNode) copy.get("trigger")).remove("secret");
         return copy;
     }
 

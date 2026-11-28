@@ -1,5 +1,6 @@
 package com.relay.api;
 
+import com.relay.common.BadRequestException;
 import com.relay.common.ConflictException;
 import com.relay.common.NotFoundException;
 import com.relay.workflow.InvalidDefinitionException;
@@ -26,6 +27,11 @@ class ApiExceptionHandler {
     @ExceptionHandler
     ResponseEntity<ErrorResponse> notFound(NotFoundException e) {
         return respond(HttpStatus.NOT_FOUND, ErrorResponse.of("not_found", e.getMessage()));
+    }
+
+    @ExceptionHandler
+    ResponseEntity<ErrorResponse> badRequest(BadRequestException e) {
+        return respond(HttpStatus.BAD_REQUEST, ErrorResponse.of(e.code(), e.getMessage()));
     }
 
     @ExceptionHandler
