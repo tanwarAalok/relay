@@ -3,6 +3,7 @@ package com.relay.workflow;
 import com.relay.common.ConflictException;
 import com.relay.common.NotFoundException;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,11 @@ public class WorkflowService {
     @Transactional(readOnly = true)
     public List<Workflow> list() {
         return workflows.findAll(Sort.by("id"));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Workflow> find(String id) {
+        return workflows.findById(id);
     }
 
     @Transactional(readOnly = true)

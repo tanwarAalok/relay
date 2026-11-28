@@ -3,9 +3,12 @@ package com.relay.run;
 import com.relay.common.BadRequestException;
 import com.relay.common.ConflictException;
 import com.relay.common.NotFoundException;
+import com.relay.common.UnauthorizedException;
 import com.relay.workflow.SecretMasking;
 import com.relay.workflow.Workflow;
 import com.relay.workflow.WorkflowService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -37,6 +40,26 @@ public class RunService {
         return start(workflows.get(workflowId), RunTrigger.MANUAL, input);
     }
 
+    /**
+     * Webhook trigger. Callers are anonymous apart from the secret, so a workflow that doesn't
+     * exist, isn't published, or isn't a webhook workflow all get the same 404: the endpoint
+     * doesn't reveal which ids exist. The secret is checked against the published definition.
+     */
+    public Run triggerFromWebhook(String workflowId, String presentedSecret, JsonNode body) {
+        Workflow workflow = workflows.find(workflowId)
+                .filter(wf -> wf.publishedDefinition()
+                        .map(def -> "webhook".equals(def.path("trigger").path("type").asString(null)))
+                        .orElse(false))
+                .orElseThrow(() -> new NotFoundException("No webhook for workflow '" + workflowId + "'"));
+
+        String expected = workflow.publishedDefinition().orElseThrow().path("trigger").path("secret").asString("");
+        if (presentedSecret == null || !constantTimeEquals(presentedSecret, expected)) {
+            throw new UnauthorizedException("invalid_secret", "Missing or invalid X-Relay-Secret header");
+        }
+        JsonNode input = body == null || body.isMissingNode() || body.isNull() ? JsonNodeFactory.instance.objectNode() : body;
+        return start(workflow, RunTrigger.WEBHOOK, input);
+    }
+
     @Transactional(readOnly = true)
     public Run get(String runId) {
         return runs.findById(runId).orElseThrow(() -> new NotFoundException("Run '" + runId + "' not found"));
@@ -48,5 +71,9 @@ public class RunService {
         // the run executes this copy; it never needs the webhook secret, so it never stores it
         JsonNode snapshot = SecretMasking.withoutSecret(published);
         return runs.save(Run.queued(workflow.getId(), trigger, input, snapshot));
+    }
+
+    private static boolean constantTimeEquals(String a, String b) {
+        return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 }
