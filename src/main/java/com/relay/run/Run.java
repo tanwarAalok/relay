@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
@@ -22,6 +23,9 @@ import tools.jackson.databind.JsonNode;
 @Entity
 @Table(name = "runs")
 public class Run {
+
+    /** Used when a definition sets no limits.max_steps. */
+    static final int DEFAULT_MAX_STEPS = 100;
 
     @Id
     private String id;
@@ -47,6 +51,26 @@ public class Run {
     @Column(nullable = false, updatable = false)
     private JsonNode definitionSnapshot;
 
+    /** The node to execute next; null once the run has finished. */
+    private String currentNodeId;
+
+    /** Every node execution counts, loop repeats included; checked against limits.max_steps. */
+    @Column(nullable = false)
+    private int stepsExecuted;
+
+    /** Earliest time a worker may pick the run up: now when queued, later while a delay runs. */
+    @Column(nullable = false)
+    private Instant nextRunAt;
+
+    /** The worker holding the run, and until when. An expired lease means the worker died. */
+    private String leaseOwner;
+    private Instant leaseUntil;
+
+    private String errorCode;
+    private String errorMessage;
+    private Instant startedAt;
+    private Instant finishedAt;
+
     @Version
     private long version;
 
@@ -69,11 +93,56 @@ public class Run {
         this.trigger = trigger;
         this.input = input;
         this.definitionSnapshot = definitionSnapshot;
+        this.currentNodeId = definitionSnapshot.path("entry").asString(null);
+        this.nextRunAt = Instant.now();
     }
 
     /** A new run, queued for a worker to pick up. */
     public static Run queued(String workflowId, RunTrigger trigger, JsonNode input, JsonNode definitionSnapshot) {
         return new Run(workflowId, trigger, input, definitionSnapshot);
+    }
+
+    /** limits.max_steps from the snapshot; the validator guarantees it is a positive integer when present. */
+    public int maxSteps() {
+        return definitionSnapshot.path("limits").path("max_steps").asInt(DEFAULT_MAX_STEPS);
+    }
+
+    public boolean stepCapReached() {
+        return stepsExecuted >= maxSteps();
+    }
+
+    /** The current node finished: move on (null next = no more nodes) and keep the lease. */
+    public void advance(String nextNodeId, Duration lease) {
+        stepsExecuted++;
+        currentNodeId = nextNodeId;
+        leaseUntil = Instant.now().plus(lease);
+    }
+
+    /** Leave the run for a later claim (durable timer): no thread waits for it. */
+    public void parkUntil(Instant when) {
+        nextRunAt = when;
+        releaseLease();
+    }
+
+    public void succeed() {
+        finish(RunStatus.SUCCEEDED);
+    }
+
+    public void fail(String code, String message) {
+        errorCode = code;
+        errorMessage = message;
+        finish(RunStatus.FAILED);
+    }
+
+    private void finish(RunStatus terminal) {
+        status = terminal;
+        finishedAt = Instant.now();
+        releaseLease();
+    }
+
+    private void releaseLease() {
+        leaseOwner = null;
+        leaseUntil = null;
     }
 
     public String getId() {
@@ -98,6 +167,34 @@ public class Run {
 
     public JsonNode getDefinitionSnapshot() {
         return definitionSnapshot;
+    }
+
+    public String getCurrentNodeId() {
+        return currentNodeId;
+    }
+
+    public int getStepsExecuted() {
+        return stepsExecuted;
+    }
+
+    public Instant getNextRunAt() {
+        return nextRunAt;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public Instant getFinishedAt() {
+        return finishedAt;
     }
 
     public long getVersion() {
