@@ -1,4 +1,4 @@
-# Capstone pack defaults
+# Python and OS artifacts
 __pycache__/
 .DS_Store
 *.sqlite

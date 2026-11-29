@@ -14,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Loads the capstone's seed workflows as PUBLISHED on startup.
+ * Loads the seed workflows (data/seed_workflows.json) as PUBLISHED on startup.
  *
  * <p>Idempotent: a workflow that already exists is left untouched, so restarts never
  * duplicate seeds or overwrite later edits. Seeds are validated first: an invalid seed file
