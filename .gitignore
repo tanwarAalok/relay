@@ -22,7 +22,6 @@ out/
 
 # Source PDFs / references kept outside the repo
 *.pdf
-!docs/Relay-One-Pager.pdf
 *.jpeg
 
 # Private interview prep (never committed)

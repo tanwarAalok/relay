@@ -22,7 +22,7 @@ Java 25 · Spring Boot 4.2 · Spring Data JPA (Hibernate 7) · PostgreSQL 18 · 
 | `src/` | The Relay service (Java) and its tests |
 | `data/` | Seed workflows, node catalog, sample payloads |
 | `scripts/` | Mock external world, smoke test, duplication check, mock LLM provider (Python 3.9+) |
-| `docs/` | One-pager and design documents |
+| `docs/` | Design documents (HLD, LLD) |
 
 ## Credits
 
