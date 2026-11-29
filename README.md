@@ -6,6 +6,11 @@ duplicating side effects, and never let model output skip a human approval.
 
 > 🚧 Work in progress. See the [one-pager](docs/Relay-One-Pager.pdf) for the approach.
 
+## Design documents
+
+- [High-level design](docs/HLD.md): architecture, components, run lifecycle, durability and safety model
+- [Low-level design](docs/LLD.md): modules, database schema, API specification, algorithms
+
 ## Stack
 
 Java 25 · Spring Boot 4.2 · Spring Data JPA (Hibernate 7) · PostgreSQL 18 · Flyway · Testcontainers · Docker

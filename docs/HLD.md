@@ -1,0 +1,319 @@
+# Relay: High-Level Design
+
+> **Status.** Workflow definitions, publishing, triggers and run snapshots are implemented.
+> The worker, execution engine, approvals, AI node and console are designed here and built in
+> the next phases. Sections and diagram elements describing them are marked **(planned)**.
+>
+> Detailed schema, API and algorithms: [LLD.md](LLD.md).
+
+## 1. Purpose
+
+Operations teams run processes like *"a refund request arrives → look up the order → classify
+it → get a manager's approval → issue the refund → tell the customer"*. Scripts that do this
+break halfway: a crash can issue the refund twice, or never. Adding an AI step makes it
+riskier, because model output can be malformed or manipulated by prompt injection.
+
+Relay runs such processes as **workflows**: graphs of typed nodes, triggered by a webhook or
+an API call, executed step by step in the background with a complete trace.
+
+## 2. Requirements
+
+### Functional
+| # | Requirement | Status |
+|---|---|---|
+| F1 | Define workflows as typed nodes with branching; draft → publish lifecycle | ✅ |
+| F2 | Validate definitions against a node catalog before they can run | ✅ |
+| F3 | Trigger runs from webhooks (per-workflow secret) and a manual API | ✅ |
+| F4 | Each run executes a snapshot of the definition taken at trigger time | ✅ |
+| F5 | Execute runs asynchronously on a worker; persist every step | planned |
+| F6 | Deterministic nodes: `http_request`, `condition`, `delay`, `notify` | planned |
+| F7 | `ai` node whose output is validated against a JSON schema | planned |
+| F8 | `approval` node pauses a run until a human approves or rejects | planned |
+| F9 | Sensitive nodes (`order_action`) never run without an approval | planned |
+| F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | planned |
+| F11 | Simple console: workflows, runs, traces, pending approvals | planned |
+
+### Non-functional
+| Quality | Target |
+|---|---|
+| **Durability** | A killed worker resumes a run from its last completed step |
+| **Exactly-once side effects** | No external action repeats after crashes or retries |
+| **Safety** | Approval gates and a max-step cap enforced by the engine, independent of model output |
+| **Responsiveness** | Triggers return immediately (`202`); execution never happens in the request |
+| **Bounded calls** | Every external call (HTTP services, model provider) has a timeout |
+| **Design throughput** | 10 runs/s, 100 runs in flight, 1 s polling (a target, not yet measured) |
+| **Secret hygiene** | Webhook secrets and API keys never appear in responses, traces or logs |
+
+## 3. System context
+
+```mermaid
+flowchart LR
+    builder([Builder / Operator / Approver]) -- "REST API + console<br/>(bearer token)" --> relay
+    caller([External system]) -- "POST /hooks/{id}<br/>(X-Relay-Secret)" --> relay
+    relay[["Relay"]]
+    relay -- "http_request, notify,<br/>order_action (planned)" --> world([External services<br/>email, chat, orders, HTTP APIs])
+    relay -- "ai node (planned)" --> llm([LLM provider])
+    relay <--> db[(PostgreSQL)]
+```
+
+## 4. Architecture
+
+One codebase, deployed as **two kinds of process** that share the database:
+
+- **API process:** REST endpoints and the console. Validates, stores, enqueues. Never executes nodes.
+- **Worker process (planned):** claims queued runs from Postgres and executes them.
+
+```mermaid
+flowchart TB
+    subgraph API["API process"]
+        auth[Auth filter<br/>bearer token]
+        wfapi[Workflow API]
+        runapi[Run & trigger API]
+        hook[Webhook endpoint]
+        apprapi["Approval API (planned)"]
+        console["Console (planned)"]
+    end
+
+    subgraph Core["Domain modules"]
+        catalog[Node catalog<br/>in memory]
+        validator[Definition validator]
+        wfsvc[Workflow service]
+        runsvc[Run service]
+    end
+
+    subgraph Worker["Worker process (planned)"]
+        poller[Claimer<br/>SKIP LOCKED + lease]
+        engine[Execution engine<br/>step loop, step cap, gates]
+        nodes[Node executors<br/>condition, delay, notify,<br/>http_request, approval,<br/>order_action, ai]
+        templ[Template resolver]
+        adapter[Model provider adapter]
+    end
+
+    db[(PostgreSQL<br/>workflows, runs,<br/>steps, approvals)]
+
+    auth --> wfapi & runapi & apprapi
+    wfapi --> wfsvc --> validator --> catalog
+    runapi --> runsvc
+    hook --> runsvc
+    wfsvc --> db
+    runsvc --> db
+    poller --> db
+    poller --> engine --> nodes
+    nodes --> templ
+    nodes --> adapter
+    engine --> db
+```
+
+### Components
+| Component | Responsibility | Status |
+|---|---|---|
+| Auth filter | Bearer token on platform routes; webhooks and health exempt | ✅ |
+| Node catalog | Node and trigger types, params, `side_effect`, `requires_approval`; loaded once at startup | ✅ |
+| Definition validator | Checks a definition against the catalog; reports every problem with a code | ✅ |
+| Workflow service | Drafts, edits, publishing (draft kept alongside the published definition) | ✅ |
+| Run service | Manual and webhook triggers; creates queued runs with a definition snapshot | ✅ |
+| Claimer | Picks runnable runs with `FOR UPDATE SKIP LOCKED` and leases them | planned |
+| Execution engine | Runs one node at a time, persists each step, enforces step cap and approval gates | planned |
+| Node executors | One per node type; side-effect nodes send idempotency keys | planned |
+| Model provider adapter | Interface to the LLM; a fake implementation for tests | planned |
+| Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
+
+## 5. Key flows
+
+### 5.1 Publish a workflow ✅
+```mermaid
+sequenceDiagram
+    actor B as Builder
+    participant API
+    participant V as Validator
+    participant DB as Postgres
+    B->>API: POST /workflows (definition)
+    API->>DB: save as draft
+    API-->>B: 201 draft
+    B->>API: POST /workflows/{id}/publish
+    API->>V: validate draft against catalog
+    alt invalid
+        V-->>API: all problems (codes)
+        API-->>B: 422 {"error": {...}}
+    else valid
+        API->>DB: draft becomes published definition
+        API-->>B: 200 published
+    end
+```
+Editing a published workflow writes a **draft alongside** it; the published definition keeps
+serving triggers until the draft is published.
+
+### 5.2 Trigger a run ✅
+```mermaid
+sequenceDiagram
+    actor C as Caller
+    participant API
+    participant DB as Postgres
+    C->>API: POST /hooks/{id} + X-Relay-Secret (or POST /workflows/{id}/trigger)
+    API->>DB: load workflow
+    API->>API: published? webhook? secret matches (constant time)?
+    API->>DB: insert run (QUEUED, input, snapshot without secret)
+    API-->>C: 202 {"run_id", "status": "queued"}
+```
+
+### 5.3 Execute a run (planned)
+```mermaid
+sequenceDiagram
+    participant W as Worker
+    participant DB as Postgres
+    participant X as External service
+    W->>DB: claim runnable run (SKIP LOCKED), set lease
+    loop until end, pause, or failure
+        W->>W: step cap check, approval gate check
+        W->>W: resolve templates for the current node
+        W->>X: execute node (side effects carry Idempotency-Key)
+        X-->>W: result
+        W->>DB: one transaction: save step + advance current node + count step
+        W->>DB: renew lease
+    end
+    W->>DB: final status (succeeded / failed) or park (delay / waiting_approval)
+```
+
+### 5.4 Crash recovery (planned)
+1. A worker dies mid-run. Its **lease** expires.
+2. Another worker claims the run and reads its persisted steps.
+3. It resumes at the node after the last completed step.
+4. If a side effect was in flight when the worker died, it is **re-sent with the same
+   idempotency key**; the receiver replays its stored response instead of acting twice.
+
+## 6. Run state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: trigger
+    queued --> running: worker claims
+    running --> running: step completes / delay elapses
+    running --> waiting_approval: approval node
+    waiting_approval --> running: approved
+    waiting_approval --> cancelled: rejected
+    running --> succeeded: no next node
+    running --> failed: node fails after retries,<br/>invalid AI output, step cap
+    queued --> cancelled: cancel
+    running --> cancelled: cancel (between steps)
+    waiting_approval --> cancelled: cancel
+    succeeded --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+States are stored exactly as the API reports them: `queued`, `running`, `waiting_approval`,
+`succeeded`, `failed`, `cancelled`. A database CHECK constraint keeps any other value out.
+
+## 7. Data model (overview)
+
+```mermaid
+erDiagram
+    WORKFLOW ||--o{ RUN : "triggers"
+    RUN ||--o{ STEP : "trace (planned)"
+    RUN ||--o{ APPROVAL : "gates (planned)"
+    WORKFLOW {
+        text id PK
+        jsonb published_definition "what triggers run"
+        jsonb draft_definition "work in progress"
+    }
+    RUN {
+        text id PK
+        text workflow_id FK
+        text status
+        jsonb input
+        jsonb definition_snapshot "copy at trigger time"
+    }
+    STEP {
+        text run_id FK
+        int sequence
+        text node_id
+        text status
+        jsonb resolved_input
+        jsonb output
+        text idempotency_key
+    }
+    APPROVAL {
+        text id PK
+        text run_id FK
+        text node_id
+        text status
+    }
+```
+Full columns, constraints and indexes: [LLD §3](LLD.md#3-database-schema).
+
+## 8. Durability and exactly-once side effects
+
+- **PostgreSQL is both the system of record and the work queue.** A queued run *is* the job,
+  so creating a run and enqueuing it happen in one transaction: nothing can be saved but never
+  queued, or queued but never saved.
+- **Persist, then advance.** Each step's result is saved in the same transaction that moves the
+  run to its next node.
+- **Leases** (planned): a claimed run carries `lease_until`; a dead worker's runs become
+  claimable again when the lease expires.
+- **Exactly-once is at-least-once plus idempotency.** A crash can always happen after a side
+  effect fired and before it was recorded. Every side-effect call therefore carries the key
+  `{run_id}:{node_id}:{sequence}`: identical on every retry and resume of that step, different
+  for each pass through a loop. The receiver deduplicates on it.
+- **Durable timers** (planned): `delay` and `approval` park the run in the database
+  (`next_run_at`, `waiting_approval`) instead of holding a thread, so they survive restarts.
+
+## 9. AI safety model
+
+| Threat | Defence | Status |
+|---|---|---|
+| Malformed model output | Validate against the node's `output_schema`; one retry with the validation error; then fail the step | planned |
+| Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | planned |
+| Injection redirecting messages | Notification targets come from the workflow definition, never from model output | planned |
+| Runaway loops | `limits.max_steps` checked by the engine before every node | planned |
+| Model or service hangs | Timeouts on every external call; failures retried with backoff | planned |
+
+The rule behind all of these: **the model suggests, the engine decides.**
+
+## 10. Security
+
+- **Platform API:** `Authorization: Bearer <token>`, compared in constant time. Health check
+  and webhooks are exempt. ✅
+- **Webhooks:** per-workflow secret in `X-Relay-Secret`, compared in constant time. Unknown,
+  draft-only and non-webhook workflows all return the same 404, so callers can't probe which
+  workflow ids exist. ✅
+- **Secret hygiene:** secrets are write-only in the API (masked in responses; sending the mask
+  back keeps the stored value) and stripped from run snapshots. ✅
+- **Errors** never expose internals: unexpected failures return a generic 500 and are logged. ✅
+
+## 11. Deployment
+
+```mermaid
+flowchart LR
+    subgraph Host
+        api1[Relay API]
+        w1["Relay worker (planned)"]
+        w2["Relay worker (planned)"]
+    end
+    lb([Clients / webhooks]) --> api1
+    api1 --> pg[(PostgreSQL 18)]
+    w1 --> pg
+    w2 --> pg
+    w1 & w2 --> ext([External services, LLM])
+```
+- Local development: `docker compose` runs Postgres; Spring Boot starts it automatically.
+- API and worker are the same artifact started in different modes, so they always agree on
+  the schema and the code.
+- Workers scale horizontally: `SKIP LOCKED` lets several claim different runs without blocking.
+
+## 12. Technology choices
+
+| Area | Choice | Main alternative | Why |
+|---|---|---|---|
+| Language / framework | Java 25, Spring Boot 4.2 | Node.js / TypeScript | Transactions and concurrency depth; virtual threads for I/O-bound workers |
+| Store and queue | PostgreSQL 18 (`SKIP LOCKED`) | Kafka, RabbitMQ, Redis | Run state and job in one transaction; delays and approvals are simple queries |
+| Persistence | Spring Data JPA (Hibernate 7) | Plain JDBC | Standard mapping; JSONB columns; optimistic locking via `@Version` |
+| Schema | Flyway migrations | Hibernate auto-DDL | Versioned, reviewable, immutable once applied |
+| Tests | JUnit 5 + Testcontainers | H2 in-memory DB | Real Postgres behaviour (JSONB, locking) in every test |
+
+## 13. Known limitations
+
+- Polling adds up to one poll interval of latency before a run starts (planned mitigation:
+  `LISTEN/NOTIFY` wake-ups).
+- One database is the single scaling point; fine for the design target, not for very high volume.
+- One shared API token; no per-user identities or roles.
+- Definition history is a per-run snapshot, not numbered versions.
+- Webhook request size is not yet limited.
