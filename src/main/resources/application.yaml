@@ -23,5 +23,7 @@ relay:
   # Set RELAY_API_TOKEN outside local development.
   api-token: ${RELAY_API_TOKEN:relay-dev-token}
   catalog-file: data/node_catalog.json
+  # base URL of the external services notify and order_action talk to
+  world-url: ${MOCK_WORLD_URL:http://localhost:9210}
   seed:
     workflows-file: data/seed_workflows.json
