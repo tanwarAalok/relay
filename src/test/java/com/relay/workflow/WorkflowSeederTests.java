@@ -2,16 +2,12 @@ package com.relay.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.relay.TestcontainersConfiguration;
+import com.relay.ApiTestSupport;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 
-@SpringBootTest
-@Import(TestcontainersConfiguration.class)
-class WorkflowSeederTests {
+class WorkflowSeederTests extends ApiTestSupport {
 
     private static final List<String> SEED_IDS = List.of(
             "wf_support_triage", "wf_expense_approval", "wf_slow_fulfillment", "wf_runaway");
@@ -24,7 +20,8 @@ class WorkflowSeederTests {
 
     @Test
     void loadsAllSeedWorkflowsAsPublishedOnStartup() {
-        List<Workflow> all = workflows.findAll();
+        // other tests add workflows to the same database, so look at the seeds only
+        List<Workflow> all = workflows.findAllById(SEED_IDS);
 
         assertThat(all).extracting(Workflow::getId).containsExactlyInAnyOrderElementsOf(SEED_IDS);
         assertThat(all).allSatisfy(wf -> {
@@ -40,11 +37,12 @@ class WorkflowSeederTests {
     @Test
     void reseedingIsIdempotent() throws Exception {
         Workflow before = workflows.findById("wf_expense_approval").orElseThrow();
+        long countBefore = workflows.count();
 
         seeder.run(null);
 
         Workflow after = workflows.findById("wf_expense_approval").orElseThrow();
-        assertThat(workflows.count()).isEqualTo(SEED_IDS.size());
+        assertThat(workflows.count()).isEqualTo(countBefore);
         assertThat(after.getVersion()).isEqualTo(before.getVersion());
         assertThat(after.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
     }

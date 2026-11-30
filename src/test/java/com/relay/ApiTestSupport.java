@@ -1,5 +1,6 @@
 package com.relay;
 
+import com.relay.engine.FakeWorld;
 import java.io.UnsupportedEncodingException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -7,6 +8,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -16,11 +19,20 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Base for HTTP-level tests: the full app on a real Postgres container, with helpers that
  * send the platform bearer token. All subclasses share one cached Spring context.
+ * The background worker is off (tests drive it with RunWorker.drain()), and external calls go
+ * to a fake world shared by all tests.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"relay.worker.enabled=false", "relay.worker.retry-backoff=10ms"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 public abstract class ApiTestSupport {
+
+    protected static final FakeWorld WORLD = new FakeWorld();
+
+    @DynamicPropertySource
+    static void externalServices(DynamicPropertyRegistry registry) {
+        registry.add("relay.world-url", WORLD::url);
+    }
 
     @Autowired
     protected MockMvcTester mvc;

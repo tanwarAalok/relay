@@ -27,3 +27,10 @@ relay:
   world-url: ${MOCK_WORLD_URL:http://localhost:9210}
   seed:
     workflows-file: data/seed_workflows.json
+  worker:
+    enabled: true
+    poll-interval: 1s
+    batch-size: 10
+    # longer than the slowest node with retries (3 x 10s timeout + backoff)
+    lease: 60s
+    retry-backoff: 1s
