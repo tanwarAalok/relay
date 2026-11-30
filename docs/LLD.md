@@ -32,15 +32,16 @@ com.relay
 │   ├── WorkflowController, WorkflowResponse, WorkflowSummary
 │   └── WorkflowSeeder           loads data/seed_workflows.json at startup
 ├── run/          runs and triggers
-│   ├── Run (entity), RunRepository, RunStatus, RunTrigger
-│   ├── RunService               manual + webhook triggers, snapshots
+│   ├── Run, Step (entities), RunRepository, StepRepository, RunStatus, RunTrigger
+│   ├── RunService               manual + webhook triggers, snapshots, run + trace view
 │   └── RunController, HookController, RunResponse
-├── engine/       (planned) worker and execution
-│   ├── RunClaimer               SKIP LOCKED claim + lease
-│   ├── ExecutionEngine          step loop, step cap, approval gate
+├── engine/       worker and execution
+│   ├── RunWorker                poller; SKIP LOCKED claim + lease; virtual thread per run
+│   ├── RunEngine                step loop, step cap, retries, persist-then-advance
+│   ├── NodeExecutor             one method per node type, dispatched by a switch
+│   ├── NodeOutcome, NodeFailure what a node returns / how it fails (retryable or not)
 │   ├── TemplateResolver         {{trigger.body.x}}, {{nodes.id.output.y}}
-│   ├── NodeExecutor (sealed)    one implementation per node type
-│   └── Step (entity), StepRepository
+│   └── WorkerProperties         relay.worker.* settings
 ├── approval/     (planned) Approval entity, service, API
 └── ai/           (planned) ModelProvider interface, real + fake providers
 ```
@@ -62,7 +63,7 @@ depends on `engine`. Services throw `common` exceptions; only `api` maps them to
 Behaviour: `newDraft(def)`, `newPublished(def)` (seeds), `editDraft(def)`, `publishDraft()`.
 `status()` is **derived**: `PUBLISHED` if a published definition exists, else `DRAFT`.
 
-### 2.2 Run ✅ (execution fields planned)
+### 2.2 Run ✅
 | Field | Type | Notes |
 |---|---|---|
 | `id` | `String` | `run_` + 32 hex chars (random UUID) |
@@ -71,19 +72,24 @@ Behaviour: `newDraft(def)`, `newPublished(def)` (seeds), `editDraft(def)`, `publ
 | `trigger` | `RunTrigger` | `MANUAL`, `WEBHOOK` |
 | `input` | `JsonNode` | Trigger body, read by templates as `trigger.body` |
 | `definitionSnapshot` | `JsonNode` | Published definition at trigger time, secret removed; immutable |
-| `currentNodeId` *(planned)* | `String?` | Next node to execute |
-| `stepsExecuted` *(planned)* | `int` | Every node execution counts, including loop repeats |
-| `nextRunAt` *(planned)* | `Instant` | Earliest time a worker may claim it (delays) |
-| `leaseOwner`, `leaseUntil` *(planned)* | | Which worker holds it, until when |
-| `errorCode`, `errorMessage` *(planned)* | | Why it failed or was cancelled |
+| `currentNodeId` | `String?` | Next node to execute; null once the last node is done |
+| `stepsExecuted` | `int` | Every node execution counts, including loop repeats |
+| `nextRunAt` | `Instant` | Earliest time a worker may claim it (delays) |
+| `leaseOwner`, `leaseUntil` | | Which worker holds it, until when |
+| `errorCode`, `errorMessage` | | Why it failed |
+| `startedAt`, `finishedAt` | `Instant?` | First claim; terminal status |
 | `aiTokensUsed` *(planned)* | `long` | Sum over AI steps |
 
-### 2.3 Step (planned)
-One row per node execution; together they form the run's trace.
+Behaviour: `advance(next, lease)`, `parkUntil(t)`, `succeed()`, `fail(code, message)`,
+`stepCapReached()` (`limits.max_steps`, default 100).
+
+### 2.3 Step ✅
+One row per node execution; together they form the run's trace. Written as `RUNNING` before
+the node runs, so a resumed run finds it and reuses its idempotency key.
 `runId`, `sequence` (1, 2, 3… in execution order), `nodeId`, `nodeType`, `status`
-(`RUNNING`, `SUCCEEDED`, `FAILED`, `WAITING`), `attempt`, `resolvedInput`, `output`,
-`errorCode`, `errorMessage`, `idempotencyKey`, `tokensPrompt`, `tokensCompletion`,
-`startedAt`, `finishedAt`, `durationMs`.
+(`RUNNING`, `SUCCEEDED`, `FAILED`), `attempts`, `input` (params after templates), `output`,
+`errorCode`, `errorMessage`, `idempotencyKey`, `startedAt`, `finishedAt`.
+*(planned)* token counts for AI steps.
 
 ### 2.4 Approval (planned)
 `id` (`apr_…`), `runId`, `nodeId`, `stepSequence`, `message` (resolved), `status`
@@ -127,7 +133,7 @@ create table runs (
 create index runs_workflow_id_created_at_idx on runs (workflow_id, created_at desc);
 ```
 
-### 3.3 Execution columns (planned, V4)
+### 3.3 Execution columns ✅ (V4)
 ```sql
 alter table runs
     add column current_node_id text,
@@ -137,7 +143,6 @@ alter table runs
     add column lease_until     timestamptz,
     add column error_code      text,
     add column error_message   text,
-    add column ai_tokens_used  bigint      not null default 0,
     add column started_at      timestamptz,
     add column finished_at     timestamptz;
 
@@ -146,29 +151,27 @@ create index runs_claimable_idx on runs (next_run_at)
     where status in ('QUEUED', 'RUNNING');
 ```
 
-### 3.4 `steps` (planned)
+### 3.4 `steps` ✅ (V4)
 ```sql
 create table steps (
-    id                bigint generated always as identity primary key,
-    run_id            text        not null references runs (id),
-    sequence          int         not null,
-    node_id           text        not null,
-    node_type         text        not null,
-    status            text        not null check (status in ('RUNNING','SUCCEEDED','FAILED','WAITING')),
-    attempt           int         not null default 1,
-    resolved_input    jsonb,
-    output            jsonb,
-    error_code        text,
-    error_message     text,
-    idempotency_key   text,
-    tokens_prompt     int,
-    tokens_completion int,
-    started_at        timestamptz not null,
-    finished_at       timestamptz,
-    duration_ms       bigint,
-    unique (run_id, sequence)              -- one row per execution slot; resume reuses it
+    id              bigint generated always as identity primary key,
+    run_id          text        not null references runs (id),
+    sequence        int         not null,
+    node_id         text        not null,
+    node_type       text        not null,
+    status          text        not null check (status in ('RUNNING', 'SUCCEEDED', 'FAILED')),
+    attempts        int         not null default 0,
+    input           jsonb,
+    output          jsonb,
+    error_code      text,
+    error_message   text,
+    idempotency_key text,
+    started_at      timestamptz not null default now(),
+    finished_at     timestamptz,
+    unique (run_id, sequence)  -- a resumed step reuses its row (and its idempotency key)
 );
 ```
+Token columns for AI steps arrive with the AI node.
 
 ### 3.5 `approvals` (planned)
 ```sql
@@ -223,15 +226,20 @@ Trigger response (with `Location: /runs/{id}`):
 ```json
 {"run_id": "run_3f9c…", "status": "queued"}
 ```
-Run response:
+Run response (a `wf_runaway` run stopped by its cap; snapshot and most steps elided):
 ```json
-{"run_id": "run_3f9c…", "workflow_id": "wf_expense_approval", "status": "queued",
- "trigger": "webhook", "input": {"amount_usd": 250},
- "definition_snapshot": {"id": "wf_expense_approval", "trigger": {"type": "webhook"}, "...": "..."},
- "created_at": "…", "updated_at": "…"}
+{"run_id": "run_3f9c…", "workflow_id": "wf_runaway", "status": "failed", "trigger": "manual",
+ "input": {}, "current_node_id": "check_order", "steps_executed": 12, "max_steps": 12,
+ "error": {"code": "step_cap_exceeded", "message": "Run exceeded limits.max_steps (12)"},
+ "steps": [
+   {"sequence": 1, "node_id": "check_order", "node_type": "http_request", "status": "succeeded",
+    "attempts": 1, "input": {"method": "GET", "url": "http://localhost:9210/orders/ord_2001"},
+    "output": {"status": 200, "body": {"status": "processing", "...": "..."}},
+    "idempotency_key": "run_3f9c…:check_order:1", "started_at": "…", "finished_at": "…",
+    "duration_ms": 9}],
+ "definition_snapshot": {"...": "..."}, "created_at": "…", "started_at": "…", "finished_at": "…"}
 ```
-*(planned)* adds `steps[]` (node_id, type, status, attempt, input, output, timing, tokens,
-approval_id), `current_node_id`, `steps_executed`, `error`, `started_at`, `finished_at`.
+*(planned)* token counts and `approval_id` on steps.
 
 ### 4.3 Planned endpoints
 | Method & path | Purpose |
@@ -276,30 +284,36 @@ one pass.
 Backward jumps (loops) are **allowed**; the step cap bounds them at runtime. Drafts are saved
 with only id and name checked; the full validation is the gate at publish.
 
-## 6. Execution engine (planned)
+## 6. Execution engine ✅ (approval gate and AI node planned)
 
-### 6.1 Claiming a run
+### 6.1 Claiming a run ✅
 A worker polls every second (`relay.worker.poll-interval`) and claims up to
-`relay.worker.batch-size` runs in one transaction:
+`relay.worker.batch-size` runs in **one atomic statement**:
 
 ```sql
-select id from runs
- where status in ('QUEUED', 'RUNNING')
-   and next_run_at <= now()
-   and (lease_until is null or lease_until < now())   -- free, or its worker died
- order by next_run_at
- limit :batch
- for update skip locked;                              -- other workers skip these rows
-
 update runs
-   set status = 'RUNNING', lease_owner = :worker, lease_until = now() + interval '30 seconds',
-       started_at = coalesce(started_at, now())
- where id = any(:ids);
+   set status = 'RUNNING',
+       lease_owner = :worker,
+       lease_until = now() + make_interval(secs => :leaseSeconds),
+       started_at = coalesce(started_at, now()),
+       version = version + 1                              -- fences off the previous holder
+ where id in (select id from runs
+               where status in ('QUEUED', 'RUNNING')
+                 and next_run_at <= now()
+                 and (lease_until is null or lease_until < now())   -- free, or its worker died
+               order by next_run_at
+               limit :batch
+               for update skip locked)                    -- other workers skip these rows
+returning id;
 ```
-`SKIP LOCKED` lets many workers claim concurrently without blocking each other or taking
-the same run. Each claimed run is executed on its own **virtual thread**.
+- `SKIP LOCKED` lets many workers claim concurrently without blocking each other or taking
+  the same run (tested: 4 concurrent claimers, 40 runs, each claimed exactly once).
+- Bumping `version` means a worker whose lease expired and was taken over fails its next save
+  on the `@Version` check and stops, instead of overwriting the new owner's progress.
+- Each claimed run executes on its own **virtual thread**; the poller keeps claiming batches
+  until nothing is due.
 
-### 6.2 Step loop
+### 6.2 Step loop ✅ (cancel and approval checks planned)
 ```
 execute(run):
   loop:
@@ -318,16 +332,16 @@ execute(run):
         run.currentNodeId = next(node, result); run.stepsExecuted++
         renew lease
     switch result:
-        Continue     → loop
-        Delay(t)     → run.nextRunAt = now + t; release lease; return   // durable timer
-        AwaitApproval→ create approval; status WAITING_APPROVAL; release lease; return
-        End          → status SUCCEEDED; finishedAt = now; return
-        Failed(e)    → status FAILED; error = e; return
+        Next(output, next)   → loop (next == null → SUCCEEDED)
+        Wait(output, next, t)→ run.nextRunAt = now + t; release lease; return   // durable timer
+        AwaitApproval        → (planned) create approval; WAITING_APPROVAL; release lease; return
+        NodeFailure(e)       → step FAILED; run FAILED with e; return
 ```
 **Persist, then advance:** the step result and the move to the next node commit together, so
-after any crash the database says exactly which steps are done.
+after any crash the database says exactly which steps are done. No transaction is open while
+a node calls out.
 
-### 6.3 Crash windows
+### 6.3 Crash windows ✅
 | Worker dies… | What the next worker sees | Outcome |
 |---|---|---|
 | before calling the node | step `RUNNING`, no result | executes it; first real call |
@@ -335,45 +349,50 @@ after any crash the database says exactly which steps are done.
 | after saving | step `SUCCEEDED`, run advanced | continues with the next node |
 | during a delay | run parked with `next_run_at` | claimed when the delay ends |
 
-### 6.4 Idempotency key
+Verified live: the app was hard-killed during `wf_slow_fulfillment`'s 20 s delay and restarted;
+the run finished and `scripts/duplication_check.py` reported every side effect executed exactly
+once. The "after a side effect, before saving" row is covered by an integration test.
+
+### 6.4 Idempotency key ✅
 `{run_id}:{node_id}:{sequence}`, sent as the `Idempotency-Key` header on every side-effect call
 (`notify`, `order_action`, non-GET `http_request`).
 - Same on every retry and every resume of the same step → the receiver deduplicates.
 - Different on each loop pass (new `sequence`) → each pass is a genuine new effect.
 - Never includes the attempt number: that would defeat deduplication.
 
-### 6.5 Retries and timeouts
+### 6.5 Retries and timeouts ✅ (model provider planned)
 | Setting | Value |
 |---|---|
 | Attempts per step | 3 (first try + 2 retries) |
-| Backoff | 1 s, 2 s (exponential) with ±20% jitter |
+| Backoff | 1 s, 2 s (exponential, `relay.worker.retry-backoff`) with ±20% jitter |
 | Retried | timeouts, connection errors, HTTP 5xx, 429 |
-| Not retried | other 4xx, template errors, gate failures, AI schema failures (have their own single repair retry) |
+| Not retried | other 4xx, template errors, invalid conditions, gate failures, AI schema failures (have their own single repair retry) |
 | HTTP timeouts | connect 2 s, response 10 s |
 | Model provider timeout | 30 s |
 
 Retries reuse the step's idempotency key.
 
-### 6.6 Templates
+### 6.6 Templates ✅
 - Syntax: `{{ path }}` with roots `trigger.body` and `nodes.<node_id>.output`, dot-separated.
 - A value that is **exactly** one template keeps the referenced JSON type (number stays number);
   a template embedded in text is rendered as a string.
 - An unresolvable path **fails the step** with `template_unresolved`; it never renders empty.
 - No expressions, filters or arithmetic.
 
-### 6.7 Node executors
+### 6.7 Node executors ✅ (`approval`, `order_action`, `ai` planned)
 | Type | Behaviour | Side effect |
 |---|---|---|
 | `condition` | `equals`/`not_equals`/`contains` on strings; `greater_than`/`less_than` numeric (fails if not numbers). Output `{"result": bool}`; next = `on_true`/`on_false` | no |
-| `delay` | Returns `Delay(seconds)`; the run is parked, no thread waits | no |
+| `delay` | Returns `Wait(seconds)`; the run is parked, no thread waits | no |
 | `notify` | `email` → `POST {world}/email/send`; `chat` → `POST {world}/chat/message`. Targets come only from the definition | yes |
-| `http_request` | Calls `url` with `method`, `headers`, `body`; output `{status, body}` | non-GET only |
+| `http_request` | Calls `url` with `method`, `headers`, `body`; output `{status, body}`; non-2xx fails the step | non-GET only |
 | `approval` | Returns `AwaitApproval(message)` | no |
 | `order_action` | `refund`/`replacement` on `{world}/orders/{id}/…`; gated by approval | yes |
 | `ai` | See §6.8 | no |
 
-`NodeExecutor` is a sealed interface; the engine dispatches with an exhaustive `switch` over
-node types, so adding a type without an executor is a compile error.
+`NodeExecutor` is one class with a `switch` over the node type: seven small node types don't
+need an interface hierarchy. Until their phases land, `approval`, `order_action` and `ai` fail
+the step with `node_type_not_supported`, so a sensitive action can never run ungated.
 
 ### 6.8 AI node
 ```
@@ -402,8 +421,8 @@ canned JSON in tests.
 |---|---|---|
 | Edit / publish workflow | one service method | `@Version` → `409 concurrent_modification` |
 | Trigger | one insert | run and job are the same row |
-| Claim *(planned)* | one transaction | `FOR UPDATE SKIP LOCKED` + lease |
-| Step completion *(planned)* | one transaction | step row + run advance commit together |
+| Claim | one statement | `FOR UPDATE SKIP LOCKED` + lease + version bump |
+| Step completion | one transaction | step row + run advance commit together; `@Version` rejects a fenced-off worker |
 | Approve / reject *(planned)* | one transaction | approval and run status change together; decided approvals → `409` |
 
 `open-in-view` is off: no database connection outlives the service call.
@@ -415,17 +434,24 @@ canned JSON in tests.
 | `relay.api-token` | `${RELAY_API_TOKEN:relay-dev-token}` | Platform bearer token |
 | `relay.catalog-file` | `data/node_catalog.json` | Node catalog |
 | `relay.seed.workflows-file` | `data/seed_workflows.json` | Seed workflows |
-| `relay.worker.*` *(planned)* | poll 1 s, batch 10, lease 30 s | Worker tuning |
-| `relay.world.base-url` *(planned)* | `http://localhost:9210` | Mock external world |
+| `relay.worker.enabled` | `true` | Run the background poller (tests turn it off) |
+| `relay.worker.poll-interval` | `1s` | Pause between polls when idle |
+| `relay.worker.batch-size` | `10` | Runs claimed per poll |
+| `relay.worker.lease` | `60s` | Longer than the slowest node with retries (3 × 10 s + backoff) |
+| `relay.worker.retry-backoff` | `1s` | First retry wait; doubles per attempt |
+| `relay.world-url` | `${MOCK_WORLD_URL:http://localhost:9210}` | External services for `notify` / `order_action` |
 | JVM | `-Duser.timezone=UTC` | Servers run in UTC |
 
 ## 9. Testing strategy
 
 | Layer | Tool | Examples |
 |---|---|---|
-| Unit | JUnit 5 + AssertJ | validator rules, catalog parsing |
-| Integration | Testcontainers (real Postgres 18) | seeding, migrations, entity mapping |
-| HTTP | `MockMvcTester` via `ApiTestSupport` | every endpoint, auth, errors, snapshot integrity |
-| End-to-end *(planned)* | `scripts/smoke_test.py`, kill-and-resume drill + `scripts/duplication_check.py` | full lifecycle against the mock world |
+| Unit | JUnit 5 + AssertJ | validator rules, catalog parsing, templates, node executors |
+| Integration | Testcontainers (real Postgres 18) + `FakeWorld` | worker and engine: claims, retries, step cap, delays, crash resume |
+| HTTP | `MockMvcTester` via `ApiTestSupport` | every endpoint, auth, errors, snapshot integrity, run trace |
+| End-to-end | `scripts/smoke_test.py`, kill-and-resume drill + `scripts/duplication_check.py` | full lifecycle against the real mock world |
 
-All HTTP test classes share one cached Spring context, so adding tests doesn't add startup time.
+- All Spring tests share one cached context with the background worker **off**; tests call
+  `RunWorker.drain()`, so execution is deterministic.
+- `FakeWorld` is a test double on the JDK's built-in `HttpServer` (no extra dependency): it
+  replays responses for repeated idempotency keys, counts real effects, and injects 503s.

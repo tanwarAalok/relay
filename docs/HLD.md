@@ -1,8 +1,9 @@
 # Relay: High-Level Design
 
-> **Status.** Workflow definitions, publishing, triggers and run snapshots are implemented.
-> The worker, execution engine, approvals, AI node and console are designed here and built in
-> the next phases. Sections and diagram elements describing them are marked **(planned)**.
+> **Status.** Workflow definitions, publishing, triggers, run snapshots, the worker and the
+> execution engine (deterministic nodes, retries, step cap, durable delays, crash recovery) are
+> implemented. Approvals, the AI node and the console are designed here and built in the next
+> phases. Sections and diagram elements describing them are marked **(planned)**.
 >
 > Detailed schema, API and algorithms: [LLD.md](LLD.md).
 
@@ -25,12 +26,12 @@ an API call, executed step by step in the background with a complete trace.
 | F2 | Validate definitions against a node catalog before they can run | ✅ |
 | F3 | Trigger runs from webhooks (per-workflow secret) and a manual API | ✅ |
 | F4 | Each run executes a snapshot of the definition taken at trigger time | ✅ |
-| F5 | Execute runs asynchronously on a worker; persist every step | planned |
-| F6 | Deterministic nodes: `http_request`, `condition`, `delay`, `notify` | planned |
+| F5 | Execute runs asynchronously on a worker; persist every step | ✅ |
+| F6 | Deterministic nodes: `http_request`, `condition`, `delay`, `notify` | ✅ |
 | F7 | `ai` node whose output is validated against a JSON schema | planned |
 | F8 | `approval` node pauses a run until a human approves or rejects | planned |
 | F9 | Sensitive nodes (`order_action`) never run without an approval | planned |
-| F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | planned |
+| F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | ✅ (AI tokens planned) |
 | F11 | Simple console: workflows, runs, traces, pending approvals | planned |
 
 ### Non-functional
@@ -61,7 +62,9 @@ flowchart LR
 One codebase, deployed as **two kinds of process** that share the database:
 
 - **API process:** REST endpoints and the console. Validates, stores, enqueues. Never executes nodes.
-- **Worker process (planned):** claims queued runs from Postgres and executes them.
+- **Worker process:** claims queued runs from Postgres and executes them. Today the worker runs
+  inside the API process (`relay.worker.enabled`); splitting them is a deployment setting, not
+  a code change.
 
 ```mermaid
 flowchart TB
@@ -81,12 +84,12 @@ flowchart TB
         runsvc[Run service]
     end
 
-    subgraph Worker["Worker process (planned)"]
+    subgraph Worker["Worker process"]
         poller[Claimer<br/>SKIP LOCKED + lease]
         engine[Execution engine<br/>step loop, step cap, gates]
-        nodes[Node executors<br/>condition, delay, notify,<br/>http_request, approval,<br/>order_action, ai]
+        nodes[Node executors<br/>condition, delay, notify, http_request<br/>approval, order_action, ai: planned]
         templ[Template resolver]
-        adapter[Model provider adapter]
+        adapter["Model provider adapter (planned)"]
     end
 
     db[(PostgreSQL<br/>workflows, runs,<br/>steps, approvals)]
@@ -112,9 +115,9 @@ flowchart TB
 | Definition validator | Checks a definition against the catalog; reports every problem with a code | ✅ |
 | Workflow service | Drafts, edits, publishing (draft kept alongside the published definition) | ✅ |
 | Run service | Manual and webhook triggers; creates queued runs with a definition snapshot | ✅ |
-| Claimer | Picks runnable runs with `FOR UPDATE SKIP LOCKED` and leases them | planned |
-| Execution engine | Runs one node at a time, persists each step, enforces step cap and approval gates | planned |
-| Node executors | One per node type; side-effect nodes send idempotency keys | planned |
+| Claimer | Picks runnable runs with `FOR UPDATE SKIP LOCKED` and leases them | ✅ |
+| Execution engine | Runs one node at a time, persists each step, enforces the step cap; approval gates planned | ✅ |
+| Node executors | One per node type; side-effect nodes send idempotency keys | ✅ (approval, order_action, ai planned) |
 | Model provider adapter | Interface to the LLM; a fake implementation for tests | planned |
 | Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
 
@@ -156,7 +159,7 @@ sequenceDiagram
     API-->>C: 202 {"run_id", "status": "queued"}
 ```
 
-### 5.3 Execute a run (planned)
+### 5.3 Execute a run ✅ (approval gate planned)
 ```mermaid
 sequenceDiagram
     participant W as Worker
@@ -174,12 +177,15 @@ sequenceDiagram
     W->>DB: final status (succeeded / failed) or park (delay / waiting_approval)
 ```
 
-### 5.4 Crash recovery (planned)
+### 5.4 Crash recovery ✅
 1. A worker dies mid-run. Its **lease** expires.
 2. Another worker claims the run and reads its persisted steps.
 3. It resumes at the node after the last completed step.
 4. If a side effect was in flight when the worker died, it is **re-sent with the same
    idempotency key**; the receiver replays its stored response instead of acting twice.
+
+Verified by a live kill-and-resume drill (hard kill during a 20 s delay, restart,
+`duplication_check.py`: every side effect exactly once) and by integration tests.
 
 ## 6. Run state machine
 
@@ -208,7 +214,7 @@ States are stored exactly as the API reports them: `queued`, `running`, `waiting
 ```mermaid
 erDiagram
     WORKFLOW ||--o{ RUN : "triggers"
-    RUN ||--o{ STEP : "trace (planned)"
+    RUN ||--o{ STEP : "trace"
     RUN ||--o{ APPROVAL : "gates (planned)"
     WORKFLOW {
         text id PK
@@ -227,7 +233,7 @@ erDiagram
         int sequence
         text node_id
         text status
-        jsonb resolved_input
+        jsonb input
         jsonb output
         text idempotency_key
     }
@@ -247,14 +253,15 @@ Full columns, constraints and indexes: [LLD §3](LLD.md#3-database-schema).
   queued, or queued but never saved.
 - **Persist, then advance.** Each step's result is saved in the same transaction that moves the
   run to its next node.
-- **Leases** (planned): a claimed run carries `lease_until`; a dead worker's runs become
-  claimable again when the lease expires.
+- **Leases:** a claimed run carries `lease_until`; a dead worker's runs become claimable again
+  when the lease expires. Each claim bumps the run's version, so a worker that lost its lease
+  can't overwrite the new owner's progress.
 - **Exactly-once is at-least-once plus idempotency.** A crash can always happen after a side
   effect fired and before it was recorded. Every side-effect call therefore carries the key
   `{run_id}:{node_id}:{sequence}`: identical on every retry and resume of that step, different
   for each pass through a loop. The receiver deduplicates on it.
-- **Durable timers** (planned): `delay` and `approval` park the run in the database
-  (`next_run_at`, `waiting_approval`) instead of holding a thread, so they survive restarts.
+- **Durable timers:** `delay` parks the run in the database (`next_run_at`) instead of holding a
+  thread, so it survives restarts; `approval` (planned) parks it in `waiting_approval`.
 
 ## 9. AI safety model
 
@@ -263,8 +270,8 @@ Full columns, constraints and indexes: [LLD §3](LLD.md#3-database-schema).
 | Malformed model output | Validate against the node's `output_schema`; one retry with the validation error; then fail the step | planned |
 | Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | planned |
 | Injection redirecting messages | Notification targets come from the workflow definition, never from model output | planned |
-| Runaway loops | `limits.max_steps` checked by the engine before every node | planned |
-| Model or service hangs | Timeouts on every external call; failures retried with backoff | planned |
+| Runaway loops | `limits.max_steps` checked by the engine before every node | ✅ |
+| Model or service hangs | Timeouts on every external call; failures retried with backoff | ✅ for HTTP; model provider planned |
 
 The rule behind all of these: **the model suggests, the engine decides.**
 
@@ -285,8 +292,8 @@ The rule behind all of these: **the model suggests, the engine decides.**
 flowchart LR
     subgraph Host
         api1[Relay API]
-        w1["Relay worker (planned)"]
-        w2["Relay worker (planned)"]
+        w1["Relay worker"]
+        w2["Relay worker"]
     end
     lb([Clients / webhooks]) --> api1
     api1 --> pg[(PostgreSQL 18)]
