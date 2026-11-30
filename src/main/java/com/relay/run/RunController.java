@@ -28,7 +28,7 @@ class RunController {
 
     @GetMapping("/runs/{runId}")
     RunResponse get(@PathVariable String runId) {
-        return RunResponse.from(service.get(runId));
+        return service.view(runId);
     }
 
     static ResponseEntity<TriggerResponse> accepted(Run run) {

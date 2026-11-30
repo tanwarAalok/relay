@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -234,5 +235,33 @@ class RunWorkerTests extends ApiTestSupport {
         // release the claims and finish the runs so later tests start clean
         jdbc.sql("update runs set lease_until = null where id in (:ids)").param("ids", all).update();
         worker.drain();
+    }
+
+    @Test
+    void apiShowsTheTraceAndTheStopReason() {
+        String id = "wf_loop_" + UUID.randomUUID().toString().substring(0, 8);
+        post("/workflows", """
+                {"id": "%s", "name": "Loop", "trigger": {"type": "manual"}, "entry": "ping",
+                 "limits": {"max_steps": 3},
+                 "nodes": [{"id": "ping", "type": "notify",
+                             "params": {"channel": "chat", "to": "#ops", "message": "ping"}, "next": "ping"}]}
+                """.formatted(id));
+        post("/workflows/" + id + "/publish", "");
+        String runId = json(post("/workflows/" + id + "/trigger", "{}")).get("run_id").asString();
+
+        worker.drain();
+
+        var run = json(get("/runs/" + runId));
+        assertThat(run.get("status").asString()).isEqualTo("failed");
+        assertThat(run.at("/error/code").asString()).isEqualTo("step_cap_exceeded");
+        assertThat(run.at("/error/message").asString()).contains("max_steps (3)");
+        assertThat(run.get("steps_executed").asInt()).isEqualTo(3);
+        assertThat(run.get("steps")).hasSize(3).allSatisfy(step -> {
+            assertThat(step.get("node_id").asString()).isEqualTo("ping");
+            assertThat(step.get("status").asString()).isEqualTo("succeeded");
+        });
+        // each loop pass is a new effect, so each gets its own key
+        assertThat(run.at("/steps/2/idempotency_key").asString()).isEqualTo(runId + ":ping:3");
+        assertThat(WORLD.effects("/chat/message")).hasSize(3);
     }
 }

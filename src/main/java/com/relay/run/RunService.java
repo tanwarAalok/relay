@@ -24,10 +24,12 @@ public class RunService {
 
     private final WorkflowService workflows;
     private final RunRepository runs;
+    private final StepRepository steps;
 
-    public RunService(WorkflowService workflows, RunRepository runs) {
+    public RunService(WorkflowService workflows, RunRepository runs, StepRepository steps) {
         this.workflows = workflows;
         this.runs = runs;
+        this.steps = steps;
     }
 
     /** Manual trigger (API, demos, tests). Works for any published workflow, whatever its trigger type. */
@@ -63,6 +65,12 @@ public class RunService {
     @Transactional(readOnly = true)
     public Run get(String runId) {
         return runs.findById(runId).orElseThrow(() -> new NotFoundException("Run '" + runId + "' not found"));
+    }
+
+    /** The run with its step trace, read in one transaction so both reflect the same moment. */
+    @Transactional(readOnly = true)
+    public RunResponse view(String runId) {
+        return RunResponse.from(get(runId), steps.findByRunIdOrderBySequence(runId));
     }
 
     private Run start(Workflow workflow, RunTrigger trigger, JsonNode input) {
