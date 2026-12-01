@@ -134,10 +134,34 @@ class NodeExecutorTests {
     }
 
     @Test
-    void sensitiveNodeTypesRefuseToRunForNow() {
-        assertThatThrownBy(() -> run("""
+    void orderActionPostsToTheOrderWithTheIdempotencyKey() {
+        NodeOutcome outcome = run("""
+                {"id": "o", "type": "order_action", "next": null}""", """
+                {"action": "refund", "order_id": "ord_2002", "amount_usd": 20}""");
+
+        FakeWorld.Request sent = WORLD.requests().getFirst();
+        assertThat(sent.path()).isEqualTo("/orders/ord_2002/refund");
+        assertThat(sent.idempotencyKey()).isEqualTo("run_1:n1:1");
+        assertThat(JSON.readTree(sent.body()).get("amount_usd").asInt()).isEqualTo(20);
+        assertThat(outcome.output().get("reference_id").asString()).startsWith("ref_");
+    }
+
+    @Test
+    void orderIdFromUserInputCannotChangeThePath() {
+        // a templated order id like this could otherwise reach /admin/reset
+        run("""
                 {"id": "o", "type": "order_action"}""", """
-                {"action": "refund", "order_id": "ord_2002"}"""))
+                {"action": "replacement", "order_id": "x/../../admin/reset"}""");
+
+        // the whole id stays one path segment of the orders endpoint
+        assertThat(WORLD.requests()).singleElement().extracting(FakeWorld.Request::path).isEqualTo("/orders/x%2F..%2F..%2Fadmin%2Freset/replacement");
+    }
+
+    @Test
+    void aiNodeRefusesToRunForNow() {
+        assertThatThrownBy(() -> run("""
+                {"id": "a", "type": "ai"}""", """
+                {"prompt": "x", "output_schema": {}}"""))
                 .isInstanceOfSatisfying(NodeFailure.class, f -> assertThat(f.code()).isEqualTo("node_type_not_supported"));
         assertThat(WORLD.requests()).isEmpty();
     }

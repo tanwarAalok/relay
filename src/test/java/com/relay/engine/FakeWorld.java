@@ -81,7 +81,7 @@ public class FakeWorld implements AutoCloseable {
 
     private void handle(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
-        String path = exchange.getRequestURI().getPath();
+        String path = exchange.getRequestURI().getRawPath(); // raw: tests check what was encoded
         String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
@@ -102,7 +102,9 @@ public class FakeWorld implements AutoCloseable {
                     "{\"delivered\": true, \"notification_id\": \"n_" + ids.incrementAndGet() + "\"}";
             case "/orders/ord_2001" -> "{\"order_id\": \"ord_2001\", \"status\": \"processing\"}";
             case "/shipments" -> "{\"shipment_id\": \"shp_" + ids.incrementAndGet() + "\", \"status\": \"created\"}";
-            default -> null;
+            default -> path.matches("/orders/[^/]+/(refund|replacement)")
+                    ? "{\"status\": \"done\", \"reference_id\": \"ref_" + ids.incrementAndGet() + "\"}"
+                    : null;
         };
         if (response == null) {
             respond(exchange, 404, "{\"error\": {\"message\": \"Unknown path " + path + "\"}}");

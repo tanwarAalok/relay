@@ -2,6 +2,8 @@ package com.relay.engine;
 
 import com.relay.approval.Approval;
 import com.relay.approval.ApprovalRepository;
+import com.relay.catalog.NodeCatalog;
+import com.relay.catalog.NodeType;
 import com.relay.run.Run;
 import com.relay.run.RunRepository;
 import com.relay.run.RunStatus;
@@ -38,11 +40,13 @@ public class RunEngine {
     private final StepRepository steps;
     private final ApprovalRepository approvals;
     private final NodeExecutor executor;
+    private final NodeCatalog catalog;
     private final TransactionTemplate tx;
     private final WorkerProperties props;
 
     public RunEngine(RunRepository runs, StepRepository steps, ApprovalRepository approvals, NodeExecutor executor,
-                     TransactionTemplate tx, WorkerProperties props) {
+                     NodeCatalog catalog, TransactionTemplate tx, WorkerProperties props) {
+        this.catalog = catalog;
         this.runs = runs;
         this.steps = steps;
         this.approvals = approvals;
@@ -90,6 +94,11 @@ public class RunEngine {
 
         JsonNode input = null;
         Result result;
+        if (!passesApprovalGate(run, node, sequence)) {
+            result = new Result(null, NodeFailure.permanent("approval_required", "Node '" + step.getNodeId()
+                    + "' (" + step.getNodeType() + ") needs an approved approval earlier in this run"), 0);
+            return complete(run, step, null, result);
+        }
         try {
             input = TemplateResolver.resolve(node.path("params"), context(run));
             result = executeWithRetries(node, input, step.getIdempotencyKey());
@@ -97,6 +106,19 @@ public class RunEngine {
             result = new Result(null, NodeFailure.permanent("template_unresolved", e.getMessage()), 0);
         }
         return complete(run, step, input, result);
+    }
+
+    /**
+     * Sensitive nodes (catalog: requires_approval) run only if this run has an APPROVED approval
+     * from an earlier step. The check reads the database, never node output: nothing a model
+     * writes can satisfy it.
+     */
+    private boolean passesApprovalGate(Run run, JsonNode node, int sequence) {
+        boolean sensitive = catalog.nodeType(node.path("type").asString())
+                .map(NodeType::requiresApproval)
+                .orElse(true); // unknown type: treat as sensitive
+        return !sensitive || approvals.existsByRunIdAndStatusAndStepSequenceLessThan(
+                run.getId(), Approval.Status.APPROVED, sequence);
     }
 
     private Run complete(Run run, Step step, JsonNode input, Result result) {
