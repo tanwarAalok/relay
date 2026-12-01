@@ -37,6 +37,7 @@ public record RunResponse(
             JsonNode output,
             @JsonInclude(JsonInclude.Include.NON_NULL) Error error,
             String idempotencyKey,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String approvalId,
             Instant startedAt,
             Instant finishedAt,
             Long durationMs) {
@@ -52,6 +53,7 @@ public record RunResponse(
                     s.getOutput(),
                     s.getErrorCode() == null ? null : new Error(s.getErrorCode(), s.getErrorMessage()),
                     s.getIdempotencyKey(),
+                    s.getApprovalId(),
                     s.getStartedAt(),
                     s.getFinishedAt(),
                     s.getFinishedAt() == null ? null : Duration.between(s.getStartedAt(), s.getFinishedAt()).toMillis());

@@ -1,5 +1,7 @@
 package com.relay.engine;
 
+import com.relay.approval.Approval;
+import com.relay.approval.ApprovalRepository;
 import com.relay.run.Run;
 import com.relay.run.RunRepository;
 import com.relay.run.RunStatus;
@@ -34,14 +36,16 @@ public class RunEngine {
 
     private final RunRepository runs;
     private final StepRepository steps;
+    private final ApprovalRepository approvals;
     private final NodeExecutor executor;
     private final TransactionTemplate tx;
     private final WorkerProperties props;
 
-    public RunEngine(RunRepository runs, StepRepository steps, NodeExecutor executor, TransactionTemplate tx,
-                     WorkerProperties props) {
+    public RunEngine(RunRepository runs, StepRepository steps, ApprovalRepository approvals, NodeExecutor executor,
+                     TransactionTemplate tx, WorkerProperties props) {
         this.runs = runs;
         this.steps = steps;
+        this.approvals = approvals;
         this.executor = executor;
         this.tx = tx;
         this.props = props;
@@ -59,6 +63,11 @@ public class RunEngine {
     }
 
     private Run executeCurrentNode(Run run) {
+        if (runs.isCancelRequested(run.getId())) {
+            // cooperative cancel: the previous step finished, no further node runs
+            run.cancel("cancelled", "Cancelled on request");
+            return runs.save(run);
+        }
         if (run.getCurrentNodeId() == null) {
             run.succeed();
             return runs.save(run);
@@ -67,7 +76,7 @@ public class RunEngine {
             run.fail("step_cap_exceeded", "Run exceeded limits.max_steps (" + run.maxSteps() + ")");
             return runs.save(run);
         }
-        JsonNode node = findNode(run, run.getCurrentNodeId());
+        JsonNode node = run.node(run.getCurrentNodeId());
         if (node == null) {
             run.fail("unknown_node", "Node '" + run.getCurrentNodeId() + "' is not in the definition");
             return runs.save(run);
@@ -98,9 +107,14 @@ public class RunEngine {
                 run.fail(f.code(), "Node '" + step.getNodeId() + "' failed: " + f.getMessage());
             } else {
                 NodeOutcome outcome = result.outcome();
-                step.succeed(input, outcome.output(), result.attempts());
+                step.succeed(input, outcome.output(), result.attempts()); // an approval step then waits instead
                 run.advance(outcome.nextNodeId(), props.lease());
-                if (outcome instanceof NodeOutcome.Wait wait) {
+                if (outcome instanceof NodeOutcome.AwaitApproval await) {
+                    Approval approval = approvals.save(Approval.pending(
+                            run.getId(), step.getNodeId(), step.getSequence(), await.message()));
+                    step.await(input, approval.getId());
+                    run.awaitApproval();
+                } else if (outcome instanceof NodeOutcome.Wait wait) {
                     run.parkUntil(Instant.now().plus(wait.delay()));
                 } else if (outcome.nextNodeId() == null) {
                     run.succeed();
@@ -154,14 +168,5 @@ public class RunEngine {
             }
         }
         return context;
-    }
-
-    private static JsonNode findNode(Run run, String nodeId) {
-        for (JsonNode node : run.getDefinitionSnapshot().path("nodes")) {
-            if (nodeId.equals(node.path("id").asString(null))) {
-                return node;
-            }
-        }
-        return null;
     }
 }

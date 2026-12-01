@@ -143,8 +143,8 @@ public class Run {
         nextRunAt = Instant.now();
     }
 
-    public void cancel(String reason) {
-        errorCode = "cancelled";
+    public void cancel(String code, String reason) {
+        errorCode = code;
         errorMessage = reason;
         finish(RunStatus.CANCELLED);
     }

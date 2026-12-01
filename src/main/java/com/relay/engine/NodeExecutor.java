@@ -56,8 +56,9 @@ public class NodeExecutor {
                     Duration.ofMillis(Math.round(input.path("seconds").asDouble() * 1000)));
             case "notify" -> new NodeOutcome.Next(notify(input, idempotencyKey), next);
             case "http_request" -> new NodeOutcome.Next(httpRequest(input, idempotencyKey), next);
+            case "approval" -> new NodeOutcome.AwaitApproval(empty(), next, input.path("message").asString());
             // ponytail: built in their own phases; failing is the safe default (order_action must never run ungated)
-            case "ai", "approval", "order_action" -> throw NodeFailure.permanent("node_type_not_supported",
+            case "ai", "order_action" -> throw NodeFailure.permanent("node_type_not_supported",
                     "Node type '" + type + "' is not supported by this engine version");
             default -> throw NodeFailure.permanent("node_type_not_supported", "Unknown node type '" + type + "'");
         };

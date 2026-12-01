@@ -17,4 +17,8 @@ public sealed interface NodeOutcome {
     /** Continue after {@code delay}; the run is parked in the database meanwhile. */
     record Wait(JsonNode output, String nextNodeId, Duration delay) implements NodeOutcome {
     }
+
+    /** Pause until a human decides; {@code message} is shown to the approver. */
+    record AwaitApproval(JsonNode output, String nextNodeId, String message) implements NodeOutcome {
+    }
 }
