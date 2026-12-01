@@ -67,6 +67,26 @@ public class RunService {
         return runs.findById(runId).orElseThrow(() -> new NotFoundException("Run '" + runId + "' not found"));
     }
 
+    /**
+     * Cancels a run. Returns the run's status afterwards: CANCELLED, or RUNNING when a worker is
+     * executing it and will stop before its next node (the step in flight finishes).
+     */
+    public RunStatus cancel(String runId) {
+        Run run = get(runId);
+        if (run.getStatus().isTerminal()) {
+            throw new ConflictException("run_already_finished", "Run '" + runId + "' is already " + run.getStatus());
+        }
+        if (runs.cancelIfIdle(runId) == 1) {
+            runs.closePendingApprovals(runId);
+            return RunStatus.CANCELLED;
+        }
+        if (runs.requestCancel(runId) == 1) {
+            return RunStatus.RUNNING;
+        }
+        // it finished between our read and the updates
+        throw new ConflictException("run_already_finished", "Run '" + runId + "' has already finished");
+    }
+
     /** The run with its step trace, read in one transaction so both reflect the same moment. */
     @Transactional(readOnly = true)
     public RunResponse view(String runId) {

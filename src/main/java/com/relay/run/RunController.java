@@ -26,6 +26,15 @@ class RunController {
         return accepted(run);
     }
 
+    /** 200 when cancelled now; 202 when the worker executing it will stop before its next node. */
+    @PostMapping("/runs/{runId}/cancel")
+    ResponseEntity<CancelResponse> cancel(@PathVariable String runId) {
+        RunStatus status = service.cancel(runId);
+        return status == RunStatus.CANCELLED
+                ? ResponseEntity.ok(new CancelResponse(runId, status, false))
+                : ResponseEntity.accepted().body(new CancelResponse(runId, status, true));
+    }
+
     @GetMapping("/runs/{runId}")
     RunResponse get(@PathVariable String runId) {
         return service.view(runId);
@@ -41,5 +50,8 @@ class RunController {
     }
 
     record TriggerResponse(String runId, RunStatus status) {
+    }
+
+    record CancelResponse(String runId, RunStatus status, boolean cancelRequested) {
     }
 }
