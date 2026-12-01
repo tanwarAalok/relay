@@ -33,7 +33,7 @@ com.relay
 │   └── WorkflowSeeder           loads data/seed_workflows.json at startup
 ├── run/          runs and triggers
 │   ├── Run, Step (entities), RunRepository, StepRepository, RunStatus, RunTrigger
-│   ├── RunService               manual + webhook triggers, snapshots, run + trace view
+│   ├── RunService               manual + webhook triggers, snapshots, run + trace view, cancel
 │   └── RunController, HookController, RunResponse
 ├── engine/       worker and execution
 │   ├── RunWorker                poller; SKIP LOCKED claim + lease; virtual thread per run
@@ -42,12 +42,16 @@ com.relay
 │   ├── NodeOutcome, NodeFailure what a node returns / how it fails (retryable or not)
 │   ├── TemplateResolver         {{trigger.body.x}}, {{nodes.id.output.y}}
 │   └── WorkerProperties         relay.worker.* settings
-├── approval/     (planned) Approval entity, service, API
+├── approval/     human decisions
+│   ├── Approval (entity), ApprovalRepository
+│   ├── ApprovalService          approve / reject: approval + step + run in one transaction
+│   └── ApprovalController       GET /approvals, approve, reject
 └── ai/           (planned) ModelProvider interface, real + fake providers
 ```
 
-**Dependency rule:** `run → workflow → catalog`; `engine → run, workflow, catalog`. Nothing
-depends on `engine`. Services throw `common` exceptions; only `api` maps them to HTTP.
+**Dependency rule:** `run → workflow → catalog`; `approval → run`; `engine → approval, run,
+catalog`. Nothing depends on `engine`, and `run` never depends on `approval` (closing a cancelled
+run's approval is one SQL statement in `RunRepository`). Services throw `common` exceptions; only `api` maps them to HTTP.
 
 ## 2. Domain model
 
@@ -76,24 +80,30 @@ Behaviour: `newDraft(def)`, `newPublished(def)` (seeds), `editDraft(def)`, `publ
 | `stepsExecuted` | `int` | Every node execution counts, including loop repeats |
 | `nextRunAt` | `Instant` | Earliest time a worker may claim it (delays) |
 | `leaseOwner`, `leaseUntil` | | Which worker holds it, until when |
-| `errorCode`, `errorMessage` | | Why it failed |
+| `errorCode`, `errorMessage` | | Why it failed or was cancelled (`cancelled`, `approval_rejected`) |
+| `cancelRequested` | `boolean` | Set by cancel while a worker holds the run; read-only for the entity |
 | `startedAt`, `finishedAt` | `Instant?` | First claim; terminal status |
 | `aiTokensUsed` *(planned)* | `long` | Sum over AI steps |
 
-Behaviour: `advance(next, lease)`, `parkUntil(t)`, `succeed()`, `fail(code, message)`,
+Behaviour: `advance(next, lease)`, `parkUntil(t)`, `awaitApproval()`, `resume()`, `succeed()`,
+`fail(code, message)`, `cancel(code, reason)`,
 `stepCapReached()` (`limits.max_steps`, default 100).
 
 ### 2.3 Step ✅
 One row per node execution; together they form the run's trace. Written as `RUNNING` before
 the node runs, so a resumed run finds it and reuses its idempotency key.
 `runId`, `sequence` (1, 2, 3… in execution order), `nodeId`, `nodeType`, `status`
-(`RUNNING`, `SUCCEEDED`, `FAILED`), `attempts`, `input` (params after templates), `output`,
-`errorCode`, `errorMessage`, `idempotencyKey`, `startedAt`, `finishedAt`.
+(`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`), `attempts`, `input` (params after templates),
+`output`, `errorCode`, `errorMessage`, `idempotencyKey`, `approvalId`, `startedAt`, `finishedAt`.
+An approval step is `WAITING` until decided; its output is then
+`{"decision", "decided_by", "decided_at"}`.
 *(planned)* token counts for AI steps.
 
-### 2.4 Approval (planned)
-`id` (`apr_…`), `runId`, `nodeId`, `stepSequence`, `message` (resolved), `status`
-(`PENDING`, `APPROVED`, `REJECTED`, `CLOSED`), `decidedBy`, `decidedAt`.
+### 2.4 Approval ✅
+`id` (`apr_` + 16 hex), `runId`, `nodeId`, `stepSequence`, `message` (resolved), `status`
+(`PENDING`, `APPROVED`, `REJECTED`, `CLOSED`), `decidedBy`, `decidedAt`, `version`.
+`decide()` is final: deciding a non-pending approval throws `409 approval_already_decided`.
+`CLOSED` = the run was cancelled while waiting.
 
 ## 3. Database schema
 
@@ -173,7 +183,7 @@ create table steps (
 ```
 Token columns for AI steps arrive with the AI node.
 
-### 3.5 `approvals` (planned)
+### 3.5 `approvals` and cancellation ✅ (V5)
 ```sql
 create table approvals (
     id            text        primary key,
@@ -181,13 +191,21 @@ create table approvals (
     node_id       text        not null,
     step_sequence int         not null,
     message       text        not null,
-    status        text        not null check (status in ('PENDING','APPROVED','REJECTED','CLOSED')),
+    status        text        not null check (status in ('PENDING', 'APPROVED', 'REJECTED', 'CLOSED')),
     decided_by    text,
     decided_at    timestamptz,
+    version       bigint      not null default 0,
     created_at    timestamptz not null default now()
 );
 create index approvals_pending_idx on approvals (created_at) where status = 'PENDING';
+create index approvals_run_id_idx on approvals (run_id);
+-- a run waits for at most one decision at a time
 create unique index approvals_one_pending_per_run on approvals (run_id) where status = 'PENDING';
+
+-- steps: status gains 'WAITING'; approval steps link to their approval
+alter table steps add column approval_id text references approvals (id);
+-- runs: set by POST /runs/{id}/cancel while a worker is executing the run
+alter table runs add column cancel_requested boolean not null default false;
 ```
 
 ## 4. API specification
@@ -239,24 +257,39 @@ Run response (a `wf_runaway` run stopped by its cap; snapshot and most steps eli
     "duration_ms": 9}],
  "definition_snapshot": {"...": "..."}, "created_at": "…", "started_at": "…", "finished_at": "…"}
 ```
-*(planned)* token counts and `approval_id` on steps.
+Approval steps also carry `approval_id`. *(planned)* token counts on AI steps.
 
-### 4.3 Planned endpoints
+### 4.3 Approvals and cancellation ✅
+| Method & path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /approvals?status=pending` | — | `200` array (status defaults to `pending`; also `approved`, `rejected`, `closed`) | `400 invalid_status` |
+| `GET /approvals/{id}` | — | `200` | `404` |
+| `POST /approvals/{id}/approve` | `{"decided_by": "..."}` (optional) | `200`; run resumes | `404`, `409 approval_already_decided` |
+| `POST /approvals/{id}/reject` | same | `200`; run ends `cancelled` (`approval_rejected`) | `404`, `409` |
+| `POST /runs/{id}/cancel` | — | `200` cancelled now, or `202` with `cancel_requested: true` | `404`, `409 run_already_finished` |
+
+Approval item:
+```json
+{"id": "apr_7f2c…", "run_id": "run_…", "node_id": "finance_gate",
+ "message": "Expense of $250 from dev1@example.com: Conference ticket", "status": "pending",
+ "decided_by": null, "decided_at": null, "created_at": "…"}
+```
+With one shared token there is no user identity, so `decided_by` defaults to `demo-approver`
+unless the body names someone; the field always exists.
+
+### 4.4 Planned endpoints
 | Method & path | Purpose |
 |---|---|
 | `GET /runs?workflow_id=&status=` | Run history for the console |
-| `POST /runs/{id}/cancel` | Cancel; `409` if already terminal |
-| `GET /approvals?status=pending` | Pending approvals: `id`, `run_id`, `message` |
-| `POST /approvals/{id}/approve` · `/reject` | Decide; `409` if already decided |
 
-### 4.4 Status codes
+### 4.5 Status codes
 | Status | Meaning | Codes |
 |---|---|---|
-| 400 | Request malformed | `invalid_json`, `invalid_input` |
+| 400 | Request malformed | `invalid_json`, `invalid_input`, `invalid_status` |
 | 401 | Missing/wrong credentials | `unauthorized`, `invalid_secret` |
 | 404 | Unknown id or route | `not_found` |
 | 405 | Wrong HTTP method | `method_not_allowed` |
-| 409 | Conflicts with current state | `workflow_exists`, `workflow_not_published`, `concurrent_modification` |
+| 409 | Conflicts with current state | `workflow_exists`, `workflow_not_published`, `concurrent_modification`, `approval_already_decided`, `run_not_waiting`, `run_already_finished` |
 | 415 | Not JSON | `unsupported_media_type` |
 | 422 | Valid JSON, invalid definition | validator codes (§5), `id_mismatch` |
 | 500 | Unexpected; details only in logs | `internal_error` |
@@ -284,7 +317,7 @@ one pass.
 Backward jumps (loops) are **allowed**; the step cap bounds them at runtime. Drafts are saved
 with only id and name checked; the full validation is the gate at publish.
 
-## 6. Execution engine ✅ (approval gate and AI node planned)
+## 6. Execution engine ✅ (AI node planned)
 
 ### 6.1 Claiming a run ✅
 A worker polls every second (`relay.worker.poll-interval`) and claims up to
@@ -313,18 +346,18 @@ returning id;
 - Each claimed run executes on its own **virtual thread**; the poller keeps claiming batches
   until nothing is due.
 
-### 6.2 Step loop ✅ (cancel and approval checks planned)
+### 6.2 Step loop ✅
 ```
 execute(run):
   loop:
-    if run was cancelled                       → stop (status already CANCELLED)
+    if cancel_requested (separate query)       → cancel(run); stop
     if run.stepsExecuted >= maxSteps           → fail(run, "step_cap_exceeded",
                                                       "Run exceeded limits.max_steps (N)")
     node = snapshot.nodes[run.currentNodeId]
     seq  = run.stepsExecuted + 1
     step = steps.find(run, seq) ?: steps.insert(run, seq, node, RUNNING)   // resume reuses it
     if catalog[node.type].requiresApproval and not approvedEarlier(run, seq)
-                                               → fail(run, "approval_required", …)
+                                               → step FAILED, run FAILED "approval_required"; stop
     input  = templates.resolve(node.params, context(run))
     result = executorFor(node.type).execute(node, input, key(run, node, seq))   // with retries
     in ONE transaction:
@@ -334,7 +367,8 @@ execute(run):
     switch result:
         Next(output, next)   → loop (next == null → SUCCEEDED)
         Wait(output, next, t)→ run.nextRunAt = now + t; release lease; return   // durable timer
-        AwaitApproval        → (planned) create approval; WAITING_APPROVAL; release lease; return
+        AwaitApproval(msg)   → insert PENDING approval; step WAITING; run WAITING_APPROVAL;
+                               release lease; return
         NodeFailure(e)       → step FAILED; run FAILED with e; return
 ```
 **Persist, then advance:** the step result and the move to the next node commit together, so
@@ -379,7 +413,7 @@ Retries reuse the step's idempotency key.
 - An unresolvable path **fails the step** with `template_unresolved`; it never renders empty.
 - No expressions, filters or arithmetic.
 
-### 6.7 Node executors ✅ (`approval`, `order_action`, `ai` planned)
+### 6.7 Node executors ✅ (`ai` planned)
 | Type | Behaviour | Side effect |
 |---|---|---|
 | `condition` | `equals`/`not_equals`/`contains` on strings; `greater_than`/`less_than` numeric (fails if not numbers). Output `{"result": bool}`; next = `on_true`/`on_false` | no |
@@ -387,12 +421,13 @@ Retries reuse the step's idempotency key.
 | `notify` | `email` → `POST {world}/email/send`; `chat` → `POST {world}/chat/message`. Targets come only from the definition | yes |
 | `http_request` | Calls `url` with `method`, `headers`, `body`; output `{status, body}`; non-2xx fails the step | non-GET only |
 | `approval` | Returns `AwaitApproval(message)` | no |
-| `order_action` | `refund`/`replacement` on `{world}/orders/{id}/…`; gated by approval | yes |
+| `order_action` | `POST {world}/orders/{order_id}/refund` (optional `amount_usd`) or `/replacement`; the order id is encoded as one path segment (it may come from user input). Runs only past the gate (§6.9) | yes |
 | `ai` | See §6.8 | no |
 
 `NodeExecutor` is one class with a `switch` over the node type: seven small node types don't
-need an interface hierarchy. Until their phases land, `approval`, `order_action` and `ai` fail
-the step with `node_type_not_supported`, so a sensitive action can never run ungated.
+need an interface hierarchy. Until its phase lands, `ai` fails the step with
+`node_type_not_supported`. Outbound calls are given a `URI`, not a `String`: `RestClient` treats
+a String as a URI template and would encode it a second time.
 
 ### 6.8 AI node
 ```
@@ -407,13 +442,31 @@ record tokens_prompt, tokens_completion; run.aiTokensUsed += total
 `ModelProvider` is an interface: a real HTTP implementation for demos and a fake that returns
 canned JSON in tests.
 
-### 6.9 Approval gate
-- `approval` node: inserts a `PENDING` approval, sets the run to `WAITING_APPROVAL`, releases
-  the lease.
-- Approve: approval → `APPROVED`, run → `RUNNING` with `next_run_at = now()` (claimable).
-  Reject: approval → `REJECTED`, run → `CANCELLED`. Deciding twice → `409`.
+### 6.9 Approval gate ✅
+- `approval` node: inserts a `PENDING` approval, marks the step `WAITING`, advances the run past
+  the node, sets it to `WAITING_APPROVAL` and releases the lease. All in one transaction.
+- Approve: approval → `APPROVED`, step → `SUCCEEDED` with the decision, run → `RUNNING` with
+  `next_run_at = now()` (claimable). Reject: approval → `REJECTED`, run → `CANCELLED`
+  (`approval_rejected`). One transaction; deciding twice → `409`.
 - Before any `requires_approval` node, the engine queries for an `APPROVED` approval of this
-  run with a lower `step_sequence`. No row, no execution, whatever the AI said.
+  run with a lower `step_sequence`. No row: the step fails with `approval_required` and nothing
+  is called, whatever any node output says. An unknown node type counts as sensitive.
+
+### 6.10 Cancellation ✅
+```
+cancel(run):
+  terminal?                                        → 409 run_already_finished
+  UPDATE … SET CANCELLED, version+1 WHERE id = ? AND (QUEUED or WAITING_APPROVAL
+         or RUNNING with no live lease)            → 1 row: close pending approval; 200
+  UPDATE … SET cancel_requested = true WHERE RUNNING → 1 row: 202 (engine stops before next node)
+  otherwise (finished meanwhile)                   → 409
+```
+- Each update is a conditional compare-and-set, so cancel can't race a claim.
+- The version bumps (run and approval) make a racing approve or a slow worker fail its save
+  instead of overwriting the cancellation.
+- `cancel_requested` is not written by the entity (`updatable = false`), so a worker saving the
+  run can't wipe a request it hasn't seen. The engine reads it with its own query; reloading the
+  whole run would replace the version the worker holds and defeat fencing.
 
 ## 7. Transactions and concurrency
 
@@ -423,7 +476,8 @@ canned JSON in tests.
 | Trigger | one insert | run and job are the same row |
 | Claim | one statement | `FOR UPDATE SKIP LOCKED` + lease + version bump |
 | Step completion | one transaction | step row + run advance commit together; `@Version` rejects a fenced-off worker |
-| Approve / reject *(planned)* | one transaction | approval and run status change together; decided approvals → `409` |
+| Approve / reject | one transaction | approval, step and run change together; decided → `409`; `@Version` on approval and run |
+| Cancel | conditional updates | compare-and-set on status/lease; version bumps fence racing writers |
 
 `open-in-view` is off: no database connection outlives the service call.
 
@@ -448,7 +502,7 @@ canned JSON in tests.
 |---|---|---|
 | Unit | JUnit 5 + AssertJ | validator rules, catalog parsing, templates, node executors |
 | Integration | Testcontainers (real Postgres 18) + `FakeWorld` | worker and engine: claims, retries, step cap, delays, crash resume |
-| HTTP | `MockMvcTester` via `ApiTestSupport` | every endpoint, auth, errors, snapshot integrity, run trace |
+| HTTP | `MockMvcTester` via `ApiTestSupport` | every endpoint, auth, errors, snapshot integrity, run trace, approvals, gate, cancel |
 | End-to-end | `scripts/smoke_test.py`, kill-and-resume drill + `scripts/duplication_check.py` | full lifecycle against the real mock world |
 
 - All Spring tests share one cached context with the background worker **off**; tests call

@@ -1,9 +1,9 @@
 # Relay: High-Level Design
 
-> **Status.** Workflow definitions, publishing, triggers, run snapshots, the worker and the
-> execution engine (deterministic nodes, retries, step cap, durable delays, crash recovery) are
-> implemented. Approvals, the AI node and the console are designed here and built in the next
-> phases. Sections and diagram elements describing them are marked **(planned)**.
+> **Status.** Workflow definitions, publishing, triggers, run snapshots, the worker, the
+> execution engine (deterministic nodes, retries, step cap, durable delays, crash recovery),
+> approvals with the sensitive-node gate, and cancellation are implemented. The AI node and the
+> console are designed here and built in the next phases. Sections and diagram elements describing them are marked **(planned)**.
 >
 > Detailed schema, API and algorithms: [LLD.md](LLD.md).
 
@@ -29,8 +29,9 @@ an API call, executed step by step in the background with a complete trace.
 | F5 | Execute runs asynchronously on a worker; persist every step | ✅ |
 | F6 | Deterministic nodes: `http_request`, `condition`, `delay`, `notify` | ✅ |
 | F7 | `ai` node whose output is validated against a JSON schema | planned |
-| F8 | `approval` node pauses a run until a human approves or rejects | planned |
-| F9 | Sensitive nodes (`order_action`) never run without an approval | planned |
+| F8 | `approval` node pauses a run until a human approves or rejects | ✅ |
+| F9 | Sensitive nodes (`order_action`) never run without an approval | ✅ |
+| F12 | Cancel a run: immediately if idle, between steps if executing | ✅ |
 | F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | ✅ (AI tokens planned) |
 | F11 | Simple console: workflows, runs, traces, pending approvals | planned |
 
@@ -52,7 +53,7 @@ flowchart LR
     builder([Builder / Operator / Approver]) -- "REST API + console<br/>(bearer token)" --> relay
     caller([External system]) -- "POST /hooks/{id}<br/>(X-Relay-Secret)" --> relay
     relay[["Relay"]]
-    relay -- "http_request, notify,<br/>order_action (planned)" --> world([External services<br/>email, chat, orders, HTTP APIs])
+    relay -- "http_request, notify,<br/>order_action" --> world([External services<br/>email, chat, orders, HTTP APIs])
     relay -- "ai node (planned)" --> llm([LLM provider])
     relay <--> db[(PostgreSQL)]
 ```
@@ -73,7 +74,7 @@ flowchart TB
         wfapi[Workflow API]
         runapi[Run & trigger API]
         hook[Webhook endpoint]
-        apprapi["Approval API (planned)"]
+        apprapi[Approval API]
         console["Console (planned)"]
     end
 
@@ -87,7 +88,7 @@ flowchart TB
     subgraph Worker["Worker process"]
         poller[Claimer<br/>SKIP LOCKED + lease]
         engine[Execution engine<br/>step loop, step cap, gates]
-        nodes[Node executors<br/>condition, delay, notify, http_request<br/>approval, order_action, ai: planned]
+        nodes[Node executors<br/>condition, delay, notify, http_request,<br/>approval, order_action<br/>ai: planned]
         templ[Template resolver]
         adapter["Model provider adapter (planned)"]
     end
@@ -116,8 +117,9 @@ flowchart TB
 | Workflow service | Drafts, edits, publishing (draft kept alongside the published definition) | ✅ |
 | Run service | Manual and webhook triggers; creates queued runs with a definition snapshot | ✅ |
 | Claimer | Picks runnable runs with `FOR UPDATE SKIP LOCKED` and leases them | ✅ |
-| Execution engine | Runs one node at a time, persists each step, enforces the step cap; approval gates planned | ✅ |
-| Node executors | One per node type; side-effect nodes send idempotency keys | ✅ (approval, order_action, ai planned) |
+| Execution engine | Runs one node at a time, persists each step, enforces the step cap and approval gate, honours cancel requests | ✅ |
+| Node executors | One per node type; side-effect nodes send idempotency keys | ✅ (ai planned) |
+| Approval service | Approve / reject: approval, step and run change in one transaction | ✅ |
 | Model provider adapter | Interface to the LLM; a fake implementation for tests | planned |
 | Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
 
@@ -159,7 +161,7 @@ sequenceDiagram
     API-->>C: 202 {"run_id", "status": "queued"}
 ```
 
-### 5.3 Execute a run ✅ (approval gate planned)
+### 5.3 Execute a run ✅
 ```mermaid
 sequenceDiagram
     participant W as Worker
@@ -215,7 +217,7 @@ States are stored exactly as the API reports them: `queued`, `running`, `waiting
 erDiagram
     WORKFLOW ||--o{ RUN : "triggers"
     RUN ||--o{ STEP : "trace"
-    RUN ||--o{ APPROVAL : "gates (planned)"
+    RUN ||--o{ APPROVAL : "gates"
     WORKFLOW {
         text id PK
         jsonb published_definition "what triggers run"
@@ -261,14 +263,14 @@ Full columns, constraints and indexes: [LLD §3](LLD.md#3-database-schema).
   `{run_id}:{node_id}:{sequence}`: identical on every retry and resume of that step, different
   for each pass through a loop. The receiver deduplicates on it.
 - **Durable timers:** `delay` parks the run in the database (`next_run_at`) instead of holding a
-  thread, so it survives restarts; `approval` (planned) parks it in `waiting_approval`.
+  thread, so it survives restarts; `approval` parks it in `waiting_approval` until decided.
 
 ## 9. AI safety model
 
 | Threat | Defence | Status |
 |---|---|---|
 | Malformed model output | Validate against the node's `output_schema`; one retry with the validation error; then fail the step | planned |
-| Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | planned |
+| Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | ✅ (gate built; AI node planned) |
 | Injection redirecting messages | Notification targets come from the workflow definition, never from model output | planned |
 | Runaway loops | `limits.max_steps` checked by the engine before every node | ✅ |
 | Model or service hangs | Timeouts on every external call; failures retried with backoff | ✅ for HTTP; model provider planned |
