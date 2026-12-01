@@ -66,6 +66,13 @@ public class Run {
     private String leaseOwner;
     private Instant leaseUntil;
 
+    /**
+     * Set by a cancel request while a worker runs this run (see RunService.cancel). Never written
+     * through the entity, so a worker saving the run can't overwrite a request it hasn't seen.
+     */
+    @Column(insertable = false, updatable = false)
+    private boolean cancelRequested;
+
     private String errorCode;
     private String errorMessage;
     private Instant startedAt;
@@ -124,6 +131,34 @@ public class Run {
         releaseLease();
     }
 
+    /** An approval node ran: park until a human decides. The current node has already advanced. */
+    public void awaitApproval() {
+        status = RunStatus.WAITING_APPROVAL;
+        releaseLease();
+    }
+
+    /** Approved: back in the queue, claimable right away. */
+    public void resume() {
+        status = RunStatus.RUNNING;
+        nextRunAt = Instant.now();
+    }
+
+    public void cancel(String reason) {
+        errorCode = "cancelled";
+        errorMessage = reason;
+        finish(RunStatus.CANCELLED);
+    }
+
+    /** A node of the snapshot by id, or null. */
+    public JsonNode node(String nodeId) {
+        for (JsonNode node : definitionSnapshot.path("nodes")) {
+            if (nodeId.equals(node.path("id").asString(null))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
     public void succeed() {
         finish(RunStatus.SUCCEEDED);
     }
@@ -179,6 +214,10 @@ public class Run {
 
     public Instant getNextRunAt() {
         return nextRunAt;
+    }
+
+    public boolean isCancelRequested() {
+        return cancelRequested;
     }
 
     public String getErrorCode() {

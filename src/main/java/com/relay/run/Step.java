@@ -21,7 +21,7 @@ import tools.jackson.databind.JsonNode;
 @Table(name = "steps")
 public class Step {
 
-    public enum Status { RUNNING, SUCCEEDED, FAILED }
+    public enum Status { RUNNING, WAITING, SUCCEEDED, FAILED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -60,6 +60,9 @@ public class Step {
     @Column(updatable = false)
     private String idempotencyKey;
 
+    /** For an approval step: the decision it waits for. */
+    private String approvalId;
+
     @Column(nullable = false, updatable = false)
     private Instant startedAt;
 
@@ -92,6 +95,21 @@ public class Step {
         finish(Status.FAILED, input, attempts);
         this.errorCode = code;
         this.errorMessage = message;
+    }
+
+    /** An approval node ran: the step waits for the decision (it finishes when the approval is decided). */
+    public void await(JsonNode input, String approvalId) {
+        this.status = Status.WAITING;
+        this.input = input;
+        this.attempts = 1;
+        this.approvalId = approvalId;
+    }
+
+    /** The approval this step was waiting for has been decided. */
+    public void decided(JsonNode output) {
+        this.status = Status.SUCCEEDED;
+        this.output = output;
+        this.finishedAt = Instant.now();
     }
 
     private void finish(Status status, JsonNode input, int attempts) {
@@ -148,6 +166,10 @@ public class Step {
     /** {@code {run_id}:{node_id}:{sequence}}: same on every retry and resume, new on each loop pass. */
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public String getApprovalId() {
+        return approvalId;
     }
 
     public Instant getStartedAt() {
