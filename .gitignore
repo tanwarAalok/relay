@@ -18,6 +18,7 @@ out/
 
 # Local env & secrets
 .env
+!.env.example
 *.local.*
 
 # Source PDFs / references kept outside the repo

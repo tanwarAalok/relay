@@ -14,7 +14,8 @@ duplicating side effects, and never let model output skip a human approval.
 ## AI node credentials
 
 The `ai` node calls a model through [OpenRouter](https://openrouter.ai) (default
-`anthropic/claude-opus-5.5`). Set `OPENROUTER_API_KEY`; pick another model that supports
+`anthropic/claude-opus-5.5`). Copy `.env.example` to `.env` (git-ignored) and set
+`OPENROUTER_API_KEY`, or set it as an environment variable; pick another model that supports
 structured outputs with `RELAY_AI_MODEL`. Everything else runs without a key; an `ai` step
 without one fails with `ai_not_configured`.
 
