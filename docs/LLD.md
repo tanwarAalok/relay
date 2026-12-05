@@ -46,7 +46,12 @@ com.relay
 │   ├── Approval (entity), ApprovalRepository
 │   ├── ApprovalService          approve / reject: approval + step + run in one transaction
 │   └── ApprovalController       GET /approvals, approve, reject
-└── ai/           (planned) ModelProvider interface, real + fake providers
+└── ai/           the ai node
+    ├── AiStep                   prompt → validated JSON; one repair attempt
+    ├── ClaudeModel              one Claude call with structured output (official SDK)
+    ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
+    ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
+    └── AiProperties             relay.ai.* settings
 ```
 
 **Dependency rule:** `run → workflow → catalog`; `approval → run`; `engine → approval, run,
@@ -83,7 +88,7 @@ Behaviour: `newDraft(def)`, `newPublished(def)` (seeds), `editDraft(def)`, `publ
 | `errorCode`, `errorMessage` | | Why it failed or was cancelled (`cancelled`, `approval_rejected`) |
 | `cancelRequested` | `boolean` | Set by cancel while a worker holds the run; read-only for the entity |
 | `startedAt`, `finishedAt` | `Instant?` | First claim; terminal status |
-| `aiTokensUsed` *(planned)* | `long` | Sum over AI steps |
+| `aiTokensUsed` | `long` | Sum over AI steps, capped by `limits.max_ai_tokens` |
 
 Behaviour: `advance(next, lease)`, `parkUntil(t)`, `awaitApproval()`, `resume()`, `succeed()`,
 `fail(code, message)`, `cancel(code, reason)`,
@@ -97,7 +102,8 @@ the node runs, so a resumed run finds it and reuses its idempotency key.
 `output`, `errorCode`, `errorMessage`, `idempotencyKey`, `approvalId`, `startedAt`, `finishedAt`.
 An approval step is `WAITING` until decided; its output is then
 `{"decision", "decided_by", "decided_at"}`.
-*(planned)* token counts for AI steps.
+AI steps also record `inputTokens` and `outputTokens`, summed over every billed call (retries
+and the repair included).
 
 ### 2.4 Approval ✅
 `id` (`apr_` + 16 hex), `runId`, `nodeId`, `stepSequence`, `message` (resolved), `status`
@@ -181,7 +187,8 @@ create table steps (
     unique (run_id, sequence)  -- a resumed step reuses its row (and its idempotency key)
 );
 ```
-Token columns for AI steps arrive with the AI node.
+V6 adds `steps.input_tokens`, `steps.output_tokens` (int, null for non-AI steps) and
+`runs.ai_tokens_used` (bigint, default 0).
 
 ### 3.5 `approvals` and cancellation ✅ (V5)
 ```sql
@@ -257,7 +264,8 @@ Run response (a `wf_runaway` run stopped by its cap; snapshot and most steps eli
     "duration_ms": 9}],
  "definition_snapshot": {"...": "..."}, "created_at": "…", "started_at": "…", "finished_at": "…"}
 ```
-Approval steps also carry `approval_id`. *(planned)* token counts on AI steps.
+Approval steps also carry `approval_id`; AI steps carry `input_tokens` and `output_tokens`.
+The run carries `ai_tokens_used`.
 
 ### 4.3 Approvals and cancellation ✅
 | Method & path | Body | Success | Errors |
@@ -394,7 +402,7 @@ once. The "after a side effect, before saving" row is covered by an integration 
 - Different on each loop pass (new `sequence`) → each pass is a genuine new effect.
 - Never includes the attempt number: that would defeat deduplication.
 
-### 6.5 Retries and timeouts ✅ (model provider planned)
+### 6.5 Retries and timeouts ✅
 | Setting | Value |
 |---|---|
 | Attempts per step | 3 (first try + 2 retries) |
@@ -402,7 +410,7 @@ once. The "after a side effect, before saving" row is covered by an integration 
 | Retried | timeouts, connection errors, HTTP 5xx, 429 |
 | Not retried | other 4xx, template errors, invalid conditions, gate failures, AI schema failures (have their own single repair retry) |
 | HTTP timeouts | connect 2 s, response 10 s |
-| Model provider timeout | 30 s |
+| Model call timeout | 30 s; the SDK's own retries are off, so the engine's three attempts are the only ones |
 
 Retries reuse the step's idempotency key.
 
@@ -413,7 +421,7 @@ Retries reuse the step's idempotency key.
 - An unresolvable path **fails the step** with `template_unresolved`; it never renders empty.
 - No expressions, filters or arithmetic.
 
-### 6.7 Node executors ✅ (`ai` planned)
+### 6.7 Node executors ✅
 | Type | Behaviour | Side effect |
 |---|---|---|
 | `condition` | `equals`/`not_equals`/`contains` on strings; `greater_than`/`less_than` numeric (fails if not numbers). Output `{"result": bool}`; next = `on_true`/`on_false` | no |
@@ -425,22 +433,33 @@ Retries reuse the step's idempotency key.
 | `ai` | See §6.8 | no |
 
 `NodeExecutor` is one class with a `switch` over the node type: seven small node types don't
-need an interface hierarchy. Until its phase lands, `ai` fails the step with
-`node_type_not_supported`. Outbound calls are given a `URI`, not a `String`: `RestClient` treats
+need an interface hierarchy. Outbound calls are given a `URI`, not a `String`: `RestClient` treats
 a String as a URI template and would encode it a second time.
 
-### 6.8 AI node
+### 6.8 AI node ✅
 ```
-prompt   = resolve(node.params.prompt)
-response = provider.complete(prompt, schema)          // 30 s timeout
-errors   = jsonSchema.validate(response.json, node.params.output_schema)
-if errors: response = provider.complete(prompt + validation errors, schema)   // one repair
-           errors   = validate again
-if errors: fail step "ai_output_invalid" (both attempts kept in the trace)
-record tokens_prompt, tokens_completion; run.aiTokensUsed += total
+if run.aiTokensUsed >= limits.max_ai_tokens: fail "ai_token_budget_exceeded"
+prompt, schema = resolve(node.params)
+reply  = claude(prompt, structured output = subset(schema))   // 30 s timeout
+errors = validate(reply, schema)                              // full schema, draft 2020-12
+if errors: reply  = claude(prompt, reply, "did not match: " + errors)   // one repair
+           errors = validate(reply, schema)
+if errors: fail "ai_output_invalid"
+step.tokens += every billed call; run.aiTokensUsed += total   // failed calls count too
 ```
-`ModelProvider` is an interface: a real HTTP implementation for demos and a fake that returns
-canned JSON in tests.
+- **Model:** `claude-opus-5-5` (`relay.ai.model`), effort `low` (classification-sized work),
+  through the official Anthropic Java SDK on the beta messages endpoint, with server-side
+  refusal fallbacks enabled.
+- **Structured output:** the API enforces a JSON Schema subset. `OutputSchemas.forApi` drops what
+  it can't enforce (`maxLength`, `minimum`, `pattern`…) and closes every object
+  (`additionalProperties: false`); the full schema is validated locally with networknt. So the
+  repair attempt exists for exactly the constraints the API couldn't apply.
+- **Failures:** 408/409/429/5xx and network errors (timeouts included) are retryable
+  (`ai_http_<status>`, `ai_unreachable`); a refusal (`ai_refused`) or a reply cut at
+  `max_tokens` (`ai_output_truncated`) fails the step; no credentials → `ai_not_configured`.
+- **Credentials:** the SDK's own lookup (`ANTHROPIC_API_KEY` or an `ant auth login` profile),
+  or `RELAY_AI_API_KEY`. The client is built on first use, so the app runs without credentials.
+- **Tests:** `relay.ai.base-url` points the real adapter at a fake Messages API in `FakeWorld`.
 
 ### 6.9 Approval gate ✅
 - `approval` node: inserts a `PENDING` approval, marks the step `WAITING`, advances the run past

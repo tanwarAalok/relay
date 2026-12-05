@@ -2,8 +2,8 @@
 
 > **Status.** Workflow definitions, publishing, triggers, run snapshots, the worker, the
 > execution engine (deterministic nodes, retries, step cap, durable delays, crash recovery),
-> approvals with the sensitive-node gate, and cancellation are implemented. The AI node and the
-> console are designed here and built in the next phases. Sections and diagram elements describing them are marked **(planned)**.
+> approvals with the sensitive-node gate, cancellation and the AI node are implemented. The
+> console is designed here and built in a later phase. Sections and diagram elements describing it are marked **(planned)**.
 >
 > Detailed schema, API and algorithms: [LLD.md](LLD.md).
 
@@ -28,11 +28,11 @@ an API call, executed step by step in the background with a complete trace.
 | F4 | Each run executes a snapshot of the definition taken at trigger time | ✅ |
 | F5 | Execute runs asynchronously on a worker; persist every step | ✅ |
 | F6 | Deterministic nodes: `http_request`, `condition`, `delay`, `notify` | ✅ |
-| F7 | `ai` node whose output is validated against a JSON schema | planned |
+| F7 | `ai` node whose output is validated against a JSON schema | ✅ |
 | F8 | `approval` node pauses a run until a human approves or rejects | ✅ |
 | F9 | Sensitive nodes (`order_action`) never run without an approval | ✅ |
 | F12 | Cancel a run: immediately if idle, between steps if executing | ✅ |
-| F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | ✅ (AI tokens planned) |
+| F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | ✅ |
 | F11 | Simple console: workflows, runs, traces, pending approvals | planned |
 
 ### Non-functional
@@ -54,7 +54,7 @@ flowchart LR
     caller([External system]) -- "POST /hooks/{id}<br/>(X-Relay-Secret)" --> relay
     relay[["Relay"]]
     relay -- "http_request, notify,<br/>order_action" --> world([External services<br/>email, chat, orders, HTTP APIs])
-    relay -- "ai node (planned)" --> llm([LLM provider])
+    relay -- "ai node (Claude API)" --> llm([LLM provider])
     relay <--> db[(PostgreSQL)]
 ```
 
@@ -88,9 +88,9 @@ flowchart TB
     subgraph Worker["Worker process"]
         poller[Claimer<br/>SKIP LOCKED + lease]
         engine[Execution engine<br/>step loop, step cap, gates]
-        nodes[Node executors<br/>condition, delay, notify, http_request,<br/>approval, order_action<br/>ai: planned]
+        nodes[Node executors<br/>condition, delay, notify, http_request,<br/>approval, order_action, ai]
         templ[Template resolver]
-        adapter["Model provider adapter (planned)"]
+        adapter["Claude adapter<br/>(official Java SDK)"]
     end
 
     db[(PostgreSQL<br/>workflows, runs,<br/>steps, approvals)]
@@ -118,9 +118,9 @@ flowchart TB
 | Run service | Manual and webhook triggers; creates queued runs with a definition snapshot | ✅ |
 | Claimer | Picks runnable runs with `FOR UPDATE SKIP LOCKED` and leases them | ✅ |
 | Execution engine | Runs one node at a time, persists each step, enforces the step cap and approval gate, honours cancel requests | ✅ |
-| Node executors | One per node type; side-effect nodes send idempotency keys | ✅ (ai planned) |
+| Node executors | One per node type; side-effect nodes send idempotency keys | ✅ |
 | Approval service | Approve / reject: approval, step and run change in one transaction | ✅ |
-| Model provider adapter | Interface to the LLM; a fake implementation for tests | planned |
+| Claude adapter | One call with structured output via the official Java SDK; tests point it at a fake Messages API | ✅ |
 | Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
 
 ## 5. Key flows
@@ -269,11 +269,13 @@ Full columns, constraints and indexes: [LLD §3](LLD.md#3-database-schema).
 
 | Threat | Defence | Status |
 |---|---|---|
-| Malformed model output | Validate against the node's `output_schema`; one retry with the validation error; then fail the step | planned |
-| Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | ✅ (gate built; AI node planned) |
-| Injection redirecting messages | Notification targets come from the workflow definition, never from model output | planned |
+| Malformed model output | Validate against the node's `output_schema`; one retry with the validation error; then fail the step | ✅ |
+| Prompt injection asking to skip approval | The engine checks for an **approved approval row** before any `requires_approval` node. The model has no way to create that row | ✅ (tested with the injection payload) |
+| Injection redirecting messages | Notification targets come from the workflow definition, never from model output | ✅ (by construction) |
 | Runaway loops | `limits.max_steps` checked by the engine before every node | ✅ |
-| Model or service hangs | Timeouts on every external call; failures retried with backoff | ✅ for HTTP; model provider planned |
+| Model or service hangs | Timeouts on every external call; failures retried with backoff | ✅ (model: 30 s) |
+
+| Runaway AI spend | `limits.max_ai_tokens` checked before every `ai` node; every billed call counts | ✅ |
 
 The rule behind all of these: **the model suggests, the engine decides.**
 

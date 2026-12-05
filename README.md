@@ -4,12 +4,18 @@ A durable workflow engine where AI can make judgment calls but can't break the r
 Workflows run step by step in the background, survive worker crashes without
 duplicating side effects, and never let model output skip a human approval.
 
-> 🚧 Work in progress. See the [one-pager](docs/Relay-One-Pager.pdf) for the approach.
+> 🚧 Work in progress.
 
 ## Design documents
 
 - [High-level design](docs/HLD.md): architecture, components, run lifecycle, durability and safety model
 - [Low-level design](docs/LLD.md): modules, database schema, API specification, algorithms
+
+## AI node credentials
+
+The `ai` node calls Claude (`claude-opus-5-5`). Sign in once with `ant auth login`, or set
+`ANTHROPIC_API_KEY`. Everything else runs without credentials; an `ai` step without them fails
+with `ai_not_configured`.
 
 ## Stack
 
