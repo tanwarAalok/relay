@@ -13,9 +13,10 @@ duplicating side effects, and never let model output skip a human approval.
 
 ## AI node credentials
 
-The `ai` node calls Claude (`claude-opus-5-5`). Sign in once with `ant auth login`, or set
-`ANTHROPIC_API_KEY`. Everything else runs without credentials; an `ai` step without them fails
-with `ai_not_configured`.
+The `ai` node calls a model through [OpenRouter](https://openrouter.ai) (default
+`anthropic/claude-opus-5.5`). Set `OPENROUTER_API_KEY`; pick another model that supports
+structured outputs with `RELAY_AI_MODEL`. Everything else runs without a key; an `ai` step
+without one fails with `ai_not_configured`.
 
 ## Stack
 

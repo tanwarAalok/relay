@@ -54,7 +54,7 @@ flowchart LR
     caller([External system]) -- "POST /hooks/{id}<br/>(X-Relay-Secret)" --> relay
     relay[["Relay"]]
     relay -- "http_request, notify,<br/>order_action" --> world([External services<br/>email, chat, orders, HTTP APIs])
-    relay -- "ai node (Claude API)" --> llm([LLM provider])
+    relay -- "ai node (OpenRouter)" --> llm([LLM provider])
     relay <--> db[(PostgreSQL)]
 ```
 
@@ -90,7 +90,7 @@ flowchart TB
         engine[Execution engine<br/>step loop, step cap, gates]
         nodes[Node executors<br/>condition, delay, notify, http_request,<br/>approval, order_action, ai]
         templ[Template resolver]
-        adapter["Claude adapter<br/>(official Java SDK)"]
+        adapter["Model adapter<br/>(OpenRouter chat completions)"]
     end
 
     db[(PostgreSQL<br/>workflows, runs,<br/>steps, approvals)]
@@ -120,7 +120,7 @@ flowchart TB
 | Execution engine | Runs one node at a time, persists each step, enforces the step cap and approval gate, honours cancel requests | ✅ |
 | Node executors | One per node type; side-effect nodes send idempotency keys | ✅ |
 | Approval service | Approve / reject: approval, step and run change in one transaction | ✅ |
-| Claude adapter | One call with structured output via the official Java SDK; tests point it at a fake Messages API | ✅ |
+| Model adapter | One chat-completions call with a JSON-schema response format via OpenRouter; tests point it at a fake endpoint | ✅ |
 | Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
 
 ## 5. Key flows

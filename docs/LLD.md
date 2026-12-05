@@ -48,7 +48,7 @@ com.relay
 │   └── ApprovalController       GET /approvals, approve, reject
 └── ai/           the ai node
     ├── AiStep                   prompt → validated JSON; one repair attempt
-    ├── ClaudeModel              one Claude call with structured output (official SDK)
+    ├── ChatModel                one OpenRouter chat-completions call, JSON-schema response format
     ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
     ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
     └── AiProperties             relay.ai.* settings
@@ -410,7 +410,7 @@ once. The "after a side effect, before saving" row is covered by an integration 
 | Retried | timeouts, connection errors, HTTP 5xx, 429 |
 | Not retried | other 4xx, template errors, invalid conditions, gate failures, AI schema failures (have their own single repair retry) |
 | HTTP timeouts | connect 2 s, response 10 s |
-| Model call timeout | 30 s; the SDK's own retries are off, so the engine's three attempts are the only ones |
+| Model call timeout | 30 s; no client-side retries, so the engine's three attempts are the only ones |
 
 Retries reuse the step's idempotency key.
 
@@ -440,26 +440,29 @@ a String as a URI template and would encode it a second time.
 ```
 if run.aiTokensUsed >= limits.max_ai_tokens: fail "ai_token_budget_exceeded"
 prompt, schema = resolve(node.params)
-reply  = claude(prompt, structured output = subset(schema))   // 30 s timeout
+reply  = model(prompt, response_format = subset(schema))     // 30 s timeout
 errors = validate(reply, schema)                              // full schema, draft 2020-12
-if errors: reply  = claude(prompt, reply, "did not match: " + errors)   // one repair
+if errors: reply  = model(prompt, reply, "did not match: " + errors)    // one repair
            errors = validate(reply, schema)
 if errors: fail "ai_output_invalid"
 step.tokens += every billed call; run.aiTokensUsed += total   // failed calls count too
 ```
-- **Model:** `claude-opus-5-5` (`relay.ai.model`), effort `low` (classification-sized work),
-  through the official Anthropic Java SDK on the beta messages endpoint, with server-side
-  refusal fallbacks enabled.
-- **Structured output:** the API enforces a JSON Schema subset. `OutputSchemas.forApi` drops what
+- **Gateway:** OpenRouter's OpenAI-compatible `POST {base}/chat/completions` over Spring's
+  `RestClient` (no SDK), default model `anthropic/claude-opus-5.5` (`RELAY_AI_MODEL`). The
+  request sets `response_format: {type: json_schema, json_schema: {strict: true, schema}}` and
+  `provider.require_parameters: true`, so OpenRouter routes only to providers that honour the
+  schema instead of silently dropping it.
+- **Structured output:** providers enforce a JSON Schema subset, and OpenRouter doesn't promise
+  exact compliance on every endpoint. `OutputSchemas.forApi` drops what
   it can't enforce (`maxLength`, `minimum`, `pattern`…) and closes every object
   (`additionalProperties: false`); the full schema is validated locally with networknt. So the
   repair attempt exists for exactly the constraints the API couldn't apply.
-- **Failures:** 408/409/429/5xx and network errors (timeouts included) are retryable
-  (`ai_http_<status>`, `ai_unreachable`); a refusal (`ai_refused`) or a reply cut at
-  `max_tokens` (`ai_output_truncated`) fails the step; no credentials → `ai_not_configured`.
-- **Credentials:** the SDK's own lookup (`ANTHROPIC_API_KEY` or an `ant auth login` profile),
-  or `RELAY_AI_API_KEY`. The client is built on first use, so the app runs without credentials.
-- **Tests:** `relay.ai.base-url` points the real adapter at a fake Messages API in `FakeWorld`.
+- **Failures:** 408/429/5xx and network errors (timeouts included) are retryable
+  (`ai_http_<status>`, `ai_unreachable`), also when OpenRouter reports the error inside a 200.
+  402 (out of credits) and other 4xx are permanent. `finish_reason: content_filter` or a
+  `refusal` → `ai_refused`; `length` → `ai_output_truncated`; no key → `ai_not_configured`.
+- **Credentials:** `OPENROUTER_API_KEY`. Only `ai` steps need it.
+- **Tests:** `relay.ai.base-url` points the real adapter at a fake `/chat/completions` in `FakeWorld`.
 
 ### 6.9 Approval gate ✅
 - `approval` node: inserts a `PENDING` approval, marks the step `WAITING`, advances the run past
