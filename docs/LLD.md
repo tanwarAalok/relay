@@ -325,7 +325,7 @@ one pass.
 Backward jumps (loops) are **allowed**; the step cap bounds them at runtime. Drafts are saved
 with only id and name checked; the full validation is the gate at publish.
 
-## 6. Execution engine ✅ (AI node planned)
+## 6. Execution engine ✅
 
 ### 6.1 Claiming a run ✅
 A worker polls every second (`relay.worker.poll-interval`) and claims up to
