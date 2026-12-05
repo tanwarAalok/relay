@@ -32,7 +32,7 @@ public abstract class ApiTestSupport {
     @DynamicPropertySource
     static void externalServices(DynamicPropertyRegistry registry) {
         registry.add("relay.world-url", WORLD::url);
-        registry.add("relay.ai.base-url", WORLD::url); // the fake answers /v1/messages
+        registry.add("relay.ai.base-url", WORLD::url); // the fake answers /chat/completions
         registry.add("relay.ai.api-key", () -> "test-key");
     }
 

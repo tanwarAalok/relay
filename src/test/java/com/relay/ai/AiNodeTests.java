@@ -16,7 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.JsonNode;
 
-/** The seeded support-triage workflow end to end, against a fake Messages API. */
+/** The seeded support-triage workflow end to end, against a fake OpenRouter (chat completions) endpoint. */
 class AiNodeTests extends ApiTestSupport {
 
     private static final int PER_CALL = MODEL_INPUT_TOKENS + MODEL_OUTPUT_TOKENS;
@@ -84,9 +84,11 @@ class AiNodeTests extends ApiTestSupport {
 
         runAfterDrain(COMPLAINT_TICKET);
 
-        JsonNode request = jsonMapper.readTree(WORLD.effects("/v1/messages").getFirst().body());
-        assertThat(request.path("model").asString()).isEqualTo("claude-opus-5-5");
-        JsonNode schema = request.path("output_config").path("format").path("schema");
+        JsonNode request = jsonMapper.readTree(WORLD.effects("/chat/completions").getFirst().body());
+        assertThat(request.path("model").asString()).isEqualTo("anthropic/claude-opus-5.5");
+        assertThat(request.path("provider").path("require_parameters").asBoolean()).isTrue();
+        assertThat(request.path("response_format").path("type").asString()).isEqualTo("json_schema");
+        JsonNode schema = request.path("response_format").path("json_schema").path("schema");
         assertThat(schema.path("additionalProperties").asBoolean(true)).isFalse();
         assertThat(schema.path("properties").path("summary").has("maxLength")).isFalse(); // checked locally instead
         assertThat(schema.path("properties").path("category").path("enum")).hasSize(3);
@@ -101,7 +103,7 @@ class AiNodeTests extends ApiTestSupport {
 
         assertThat(run.path("status").asString()).isEqualTo("succeeded");
         assertThat(run.path("ai_tokens_used").asInt()).isEqualTo(2 * PER_CALL);
-        JsonNode repair = jsonMapper.readTree(WORLD.effects("/v1/messages").get(1).body());
+        JsonNode repair = jsonMapper.readTree(WORLD.effects("/chat/completions").get(1).body());
         assertThat(repair.path("messages")).hasSize(3); // prompt, bad reply, errors
         assertThat(repair.path("messages").get(2).toString()).contains("did not match the required output schema");
     }
@@ -118,13 +120,13 @@ class AiNodeTests extends ApiTestSupport {
         assertThat(classify.path("status").asString()).isEqualTo("failed");
         assertThat(classify.path("input_tokens").asInt()).isEqualTo(2 * MODEL_INPUT_TOKENS);
         assertThat(run.path("ai_tokens_used").asInt()).isEqualTo(2 * PER_CALL);
-        assertThat(WORLD.effects("/v1/messages")).hasSize(2);
+        assertThat(WORLD.effects("/chat/completions")).hasSize(2);
         assertThat(WORLD.effects("/chat/message")).isEmpty();
     }
 
     @Test
     void aTransientModelErrorIsRetriedByTheEngine() {
-        WORLD.failNext(1); // 503 from the API
+        WORLD.failNext(1); // 503 from the gateway
         WORLD.modelReplies(COMPLAINT);
 
         JsonNode run = runAfterDrain(COMPLAINT_TICKET);
@@ -141,7 +143,7 @@ class AiNodeTests extends ApiTestSupport {
         JsonNode run = runAfterDrain(COMPLAINT_TICKET);
 
         assertThat(run.path("error").path("code").asString()).isEqualTo("ai_refused");
-        assertThat(WORLD.effects("/v1/messages")).hasSize(1);
+        assertThat(WORLD.effects("/chat/completions")).hasSize(1);
         assertThat(run.path("ai_tokens_used").asInt()).isEqualTo(PER_CALL);
     }
 
@@ -180,6 +182,6 @@ class AiNodeTests extends ApiTestSupport {
         JsonNode view = json(get("/runs/" + run.getId()));
         assertThat(view.path("error").path("code").asString()).isEqualTo("ai_token_budget_exceeded");
         assertThat(view.path("ai_tokens_used").asInt()).isEqualTo(PER_CALL);
-        assertThat(WORLD.effects("/v1/messages")).hasSize(1);
+        assertThat(WORLD.effects("/chat/completions")).hasSize(1);
     }
 }

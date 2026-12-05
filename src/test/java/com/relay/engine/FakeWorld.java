@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * A tiny stand-in for the external services, on the JDK's built-in HTTP server. Like the real
  * mock world it replays the stored response for a repeated Idempotency-Key, and it records every
  * request so tests can count real side effects. {@link #failNext} injects 503s.
- * It also answers Claude's Messages API with replies queued by {@link #modelReplies}.
+ * It also answers chat completions (the OpenRouter API) with replies queued by {@link #modelReplies}.
  */
 public class FakeWorld implements AutoCloseable {
 
@@ -59,7 +59,7 @@ public class FakeWorld implements AutoCloseable {
         failuresToInject.set(count);
     }
 
-    /** What the next calls to /v1/messages answer, in order: the reply text (JSON for an ai node). */
+    /** What the next calls to /chat/completions answer, in order: the reply text (JSON for an ai node). */
     public void modelReplies(String... texts) {
         modelReplies.addAll(List.of(texts));
     }
@@ -113,10 +113,10 @@ public class FakeWorld implements AutoCloseable {
             return;
         }
         requests.add(new Request(method, path, key, body, false));
-        if (path.equals("/v1/messages")) {
+        if (path.equals("/chat/completions")) {
             String text = modelReplies.poll();
             if (text == null) {
-                respond(exchange, 500, "{\"type\": \"error\", \"error\": {\"type\": \"api_error\", \"message\": \"no reply queued\"}}");
+                respond(exchange, 500, "{\"error\": {\"code\": 500, \"message\": \"no reply queued\"}}");
             } else {
                 respond(exchange, 200, modelMessage(text));
             }
@@ -143,12 +143,14 @@ public class FakeWorld implements AutoCloseable {
 
     private static String modelMessage(String text) {
         boolean refused = text.equals(REFUSAL);
-        String content = refused ? "[]" : "[{\"type\": \"text\", \"text\": " + quote(text) + "}]";
         return """
-                {"id": "msg_fake", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
-                 "content": %s, "stop_reason": "%s", "stop_sequence": null,
-                 "usage": {"input_tokens": %d, "output_tokens": %d}}"""
-                .formatted(content, refused ? "refusal" : "end_turn", MODEL_INPUT_TOKENS, MODEL_OUTPUT_TOKENS);
+                {"id": "gen_fake", "model": "anthropic/claude-opus-5.5",
+                 "choices": [{"index": 0, "finish_reason": "%s",
+                              "message": {"role": "assistant", "content": %s, "refusal": %s}}],
+                 "usage": {"prompt_tokens": %d, "completion_tokens": %d, "total_tokens": %d}}"""
+                .formatted(refused ? "content_filter" : "stop", refused ? "null" : quote(text),
+                        refused ? "\"I can't help with that.\"" : "null",
+                        MODEL_INPUT_TOKENS, MODEL_OUTPUT_TOKENS, MODEL_INPUT_TOKENS + MODEL_OUTPUT_TOKENS);
     }
 
     private static String quote(String s) {

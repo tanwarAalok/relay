@@ -26,10 +26,10 @@ public class AiStep {
 
     private static final SchemaRegistry SCHEMAS = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
 
-    private final ClaudeModel model;
+    private final ChatModel model;
     private final JsonMapper json;
 
-    AiStep(ClaudeModel model, JsonMapper json) {
+    AiStep(ChatModel model, JsonMapper json) {
         this.model = model;
         this.json = json;
     }
@@ -41,10 +41,10 @@ public class AiStep {
         Schema validator = compile(outputSchema);
         Map<String, Object> apiSchema = json.convertValue(OutputSchemas.forApi(outputSchema), Map.class);
 
-        List<ClaudeModel.Turn> conversation = new ArrayList<>();
-        conversation.add(new ClaudeModel.Turn(true, input.path("prompt").asString()));
+        List<ChatModel.Turn> conversation = new ArrayList<>();
+        conversation.add(new ChatModel.Turn(true, input.path("prompt").asString()));
         for (int reply = 1; ; reply++) {
-            ClaudeModel.Reply r;
+            ChatModel.Reply r;
             try {
                 r = model.complete(conversation, apiSchema);
             } catch (AiFailure f) {
@@ -61,8 +61,8 @@ public class AiStep {
                 throw NodeFailure.permanent("ai_output_invalid",
                         "Model output did not match output_schema after a repair attempt: " + String.join("; ", errors));
             }
-            conversation.add(new ClaudeModel.Turn(false, r.text()));
-            conversation.add(new ClaudeModel.Turn(true, """
+            conversation.add(new ChatModel.Turn(false, r.text()));
+            conversation.add(new ChatModel.Turn(true, """
                     Your reply did not match the required output schema:
                     - %s
                     Reply again with only the corrected JSON.""".formatted(String.join("\n- ", errors))));
