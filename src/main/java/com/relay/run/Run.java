@@ -118,6 +118,15 @@ public class Run {
         return definitionSnapshot.path("limits").path("max_steps").asInt(DEFAULT_MAX_STEPS);
     }
 
+    /** limits.max_ai_tokens; absent = no cap. */
+    public long maxAiTokens() {
+        return definitionSnapshot.path("limits").path("max_ai_tokens").asLong(Long.MAX_VALUE);
+    }
+
+    public boolean aiTokenBudgetSpent() {
+        return aiTokensUsed >= maxAiTokens();
+    }
+
     public boolean stepCapReached() {
         return stepsExecuted >= maxSteps();
     }

@@ -27,6 +27,12 @@ relay:
   catalog-file: data/node_catalog.json
   # base URL of the external services notify and order_action talk to
   world-url: ${MOCK_WORLD_URL:http://localhost:9210}
+  ai:
+    model: ${RELAY_AI_MODEL:claude-opus-5-5}
+    base-url: ${RELAY_AI_BASE_URL:}
+    api-key: ${RELAY_AI_API_KEY:}
+    timeout: 30s
+    max-tokens: 16000
   seed:
     workflows-file: data/seed_workflows.json
   worker:

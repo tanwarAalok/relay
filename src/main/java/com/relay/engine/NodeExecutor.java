@@ -1,5 +1,7 @@
 package com.relay.engine;
 
+import com.relay.ai.AiStep;
+import com.relay.ai.TokenUsage;
 import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -35,10 +37,12 @@ public class NodeExecutor {
     private final String worldUrl;
     private final JsonMapper json;
     private final RestClient http;
+    private final AiStep ai;
 
-    public NodeExecutor(@Value("${relay.world-url}") String worldUrl, JsonMapper json) {
+    public NodeExecutor(@Value("${relay.world-url}") String worldUrl, JsonMapper json, AiStep ai) {
         this.worldUrl = worldUrl.replaceAll("/+$", "");
         this.json = json;
+        this.ai = ai;
         var requestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
         requestFactory.setReadTimeout(READ_TIMEOUT);
@@ -48,8 +52,9 @@ public class NodeExecutor {
     /**
      * @param node   the node as written in the definition (type, edges)
      * @param input  its params after template resolution
+     * @param usage  collects the tokens of any model calls, failed ones included
      */
-    public NodeOutcome execute(JsonNode node, JsonNode input, String idempotencyKey) {
+    public NodeOutcome execute(JsonNode node, JsonNode input, String idempotencyKey, TokenUsage usage) {
         String type = node.path("type").asString();
         String next = node.path("next").asString(null);
         return switch (type) {
@@ -60,9 +65,7 @@ public class NodeExecutor {
             case "http_request" -> new NodeOutcome.Next(httpRequest(input, idempotencyKey), next);
             case "approval" -> new NodeOutcome.AwaitApproval(empty(), next, input.path("message").asString());
             case "order_action" -> new NodeOutcome.Next(orderAction(input, idempotencyKey), next);
-            // ponytail: built in its own phase; failing is the safe default
-            case "ai" -> throw NodeFailure.permanent("node_type_not_supported",
-                    "Node type '" + type + "' is not supported by this engine version");
+            case "ai" -> new NodeOutcome.Next(ai.run(input, usage), next);
             default -> throw NodeFailure.permanent("node_type_not_supported", "Unknown node type '" + type + "'");
         };
     }

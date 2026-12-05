@@ -1,5 +1,6 @@
 package com.relay.engine;
 
+import com.relay.ai.TokenUsage;
 import com.relay.approval.Approval;
 import com.relay.approval.ApprovalRepository;
 import com.relay.catalog.NodeCatalog;
@@ -99,6 +100,11 @@ public class RunEngine {
                     + "' (" + step.getNodeType() + ") needs an approved approval earlier in this run"), 0);
             return complete(run, step, null, result);
         }
+        if ("ai".equals(step.getNodeType()) && run.aiTokenBudgetSpent()) {
+            result = new Result(null, NodeFailure.permanent("ai_token_budget_exceeded",
+                    "Run used " + run.getAiTokensUsed() + " AI tokens; limits.max_ai_tokens is " + run.maxAiTokens()), 0);
+            return complete(run, step, null, result);
+        }
         try {
             input = TemplateResolver.resolve(node.path("params"), context(run));
             result = executeWithRetries(node, input, step.getIdempotencyKey());
@@ -123,6 +129,10 @@ public class RunEngine {
 
     private Run complete(Run run, Step step, JsonNode input, Result result) {
         return tx.execute(status -> {
+            if (result.usage().total() > 0) {
+                step.recordTokens(result.usage().input(), result.usage().output());
+                run.addAiTokens(result.usage().total());
+            }
             if (result.failure() != null) {
                 NodeFailure f = result.failure();
                 step.fail(input, f.code(), f.getMessage(), result.attempts());
@@ -147,17 +157,22 @@ public class RunEngine {
         });
     }
 
-    private record Result(NodeOutcome outcome, NodeFailure failure, int attempts) {
+    private record Result(NodeOutcome outcome, NodeFailure failure, int attempts, TokenUsage usage) {
+
+        Result(NodeOutcome outcome, NodeFailure failure, int attempts) {
+            this(outcome, failure, attempts, new TokenUsage());
+        }
     }
 
     /** Up to MAX_ATTEMPTS tries with exponential backoff and jitter; every try sends the same idempotency key. */
     private Result executeWithRetries(JsonNode node, JsonNode input, String idempotencyKey) {
+        TokenUsage usage = new TokenUsage(); // summed over every attempt
         for (int attempt = 1; ; attempt++) {
             try {
-                return new Result(executor.execute(node, input, idempotencyKey), null, attempt);
+                return new Result(executor.execute(node, input, idempotencyKey, usage), null, attempt, usage);
             } catch (NodeFailure f) {
                 if (!f.retryable() || attempt == MAX_ATTEMPTS) {
-                    return new Result(null, f, attempt);
+                    return new Result(null, f, attempt, usage);
                 }
                 sleep(backoff(attempt));
             }

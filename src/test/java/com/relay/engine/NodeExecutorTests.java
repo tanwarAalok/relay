@@ -3,6 +3,7 @@ package com.relay.engine;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.relay.ai.TokenUsage;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,7 +15,7 @@ class NodeExecutorTests {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final FakeWorld WORLD = new FakeWorld();
-    private final NodeExecutor executor = new NodeExecutor(WORLD.url() + "/", JSON);
+    private final NodeExecutor executor = new NodeExecutor(WORLD.url() + "/", JSON, null); // ai nodes: AiStepTests
 
     @BeforeEach
     void reset() {
@@ -27,7 +28,7 @@ class NodeExecutorTests {
     }
 
     private NodeOutcome run(String node, String input) {
-        return executor.execute(JSON.readTree(node), JSON.readTree(input), "run_1:n1:1");
+        return executor.execute(JSON.readTree(node), JSON.readTree(input), "run_1:n1:1", new TokenUsage());
     }
 
     private static final String CONDITION = """
@@ -158,10 +159,10 @@ class NodeExecutorTests {
     }
 
     @Test
-    void aiNodeRefusesToRunForNow() {
+    void unknownNodeTypeFailsWithoutCallingAnything() {
         assertThatThrownBy(() -> run("""
-                {"id": "a", "type": "ai"}""", """
-                {"prompt": "x", "output_schema": {}}"""))
+                {"id": "a", "type": "teleport"}""", """
+                {}"""))
                 .isInstanceOfSatisfying(NodeFailure.class, f -> assertThat(f.code()).isEqualTo("node_type_not_supported"));
         assertThat(WORLD.requests()).isEmpty();
     }

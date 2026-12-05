@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * A tiny stand-in for the external services, on the JDK's built-in HTTP server. Like the real
  * mock world it replays the stored response for a repeated Idempotency-Key, and it records every
  * request so tests can count real side effects. {@link #failNext} injects 503s.
+ * It also answers Claude's Messages API with replies queued by {@link #modelReplies}.
  */
 public class FakeWorld implements AutoCloseable {
 
@@ -30,6 +33,13 @@ public class FakeWorld implements AutoCloseable {
     private final Map<String, String> replayCache = new ConcurrentHashMap<>();
     private final AtomicInteger failuresToInject = new AtomicInteger();
     private final AtomicInteger ids = new AtomicInteger();
+    private final Queue<String> modelReplies = new ConcurrentLinkedQueue<>();
+
+    /** Tokens the fake model bills per call. */
+    public static final int MODEL_INPUT_TOKENS = 100;
+    public static final int MODEL_OUTPUT_TOKENS = 20;
+    /** Queue this to get a safety refusal. */
+    public static final String REFUSAL = "<refusal>";
 
     public FakeWorld() {
         try {
@@ -47,6 +57,11 @@ public class FakeWorld implements AutoCloseable {
 
     public void failNext(int count) {
         failuresToInject.set(count);
+    }
+
+    /** What the next calls to /v1/messages answer, in order: the reply text (JSON for an ai node). */
+    public void modelReplies(String... texts) {
+        modelReplies.addAll(List.of(texts));
     }
 
     public List<Request> requests() {
@@ -77,6 +92,7 @@ public class FakeWorld implements AutoCloseable {
         requests.clear();
         replayCache.clear();
         failuresToInject.set(0);
+        modelReplies.clear();
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -97,6 +113,15 @@ public class FakeWorld implements AutoCloseable {
             return;
         }
         requests.add(new Request(method, path, key, body, false));
+        if (path.equals("/v1/messages")) {
+            String text = modelReplies.poll();
+            if (text == null) {
+                respond(exchange, 500, "{\"type\": \"error\", \"error\": {\"type\": \"api_error\", \"message\": \"no reply queued\"}}");
+            } else {
+                respond(exchange, 200, modelMessage(text));
+            }
+            return;
+        }
         String response = switch (path) {
             case "/email/send", "/chat/message" ->
                     "{\"delivered\": true, \"notification_id\": \"n_" + ids.incrementAndGet() + "\"}";
@@ -114,6 +139,20 @@ public class FakeWorld implements AutoCloseable {
             replayCache.put(key, response);
         }
         respond(exchange, 200, response);
+    }
+
+    private static String modelMessage(String text) {
+        boolean refused = text.equals(REFUSAL);
+        String content = refused ? "[]" : "[{\"type\": \"text\", \"text\": " + quote(text) + "}]";
+        return """
+                {"id": "msg_fake", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+                 "content": %s, "stop_reason": "%s", "stop_sequence": null,
+                 "usage": {"input_tokens": %d, "output_tokens": %d}}"""
+                .formatted(content, refused ? "refusal" : "end_turn", MODEL_INPUT_TOKENS, MODEL_OUTPUT_TOKENS);
+    }
+
+    private static String quote(String s) {
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
     }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {

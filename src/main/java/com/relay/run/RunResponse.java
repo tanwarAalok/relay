@@ -16,6 +16,7 @@ public record RunResponse(
         String currentNodeId,
         int stepsExecuted,
         int maxSteps,
+        long aiTokensUsed,
         @JsonInclude(JsonInclude.Include.NON_NULL) Error error,
         List<StepView> steps,
         JsonNode definitionSnapshot,
@@ -38,6 +39,8 @@ public record RunResponse(
             @JsonInclude(JsonInclude.Include.NON_NULL) Error error,
             String idempotencyKey,
             @JsonInclude(JsonInclude.Include.NON_NULL) String approvalId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer inputTokens,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer outputTokens,
             Instant startedAt,
             Instant finishedAt,
             Long durationMs) {
@@ -54,6 +57,8 @@ public record RunResponse(
                     s.getErrorCode() == null ? null : new Error(s.getErrorCode(), s.getErrorMessage()),
                     s.getIdempotencyKey(),
                     s.getApprovalId(),
+                    s.getInputTokens(),
+                    s.getOutputTokens(),
                     s.getStartedAt(),
                     s.getFinishedAt(),
                     s.getFinishedAt() == null ? null : Duration.between(s.getStartedAt(), s.getFinishedAt()).toMillis());
@@ -70,6 +75,7 @@ public record RunResponse(
                 run.getCurrentNodeId(),
                 run.getStepsExecuted(),
                 run.maxSteps(),
+                run.getAiTokensUsed(),
                 run.getErrorCode() == null ? null : new Error(run.getErrorCode(), run.getErrorMessage()),
                 steps.stream().map(StepView::from).toList(),
                 run.getDefinitionSnapshot(),
