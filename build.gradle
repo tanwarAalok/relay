@@ -40,13 +40,8 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Servers run in UTC. Besides being best practice, it avoids sending the OS zone name
-// to Postgres at connect time (e.g. Windows' legacy "Asia/Calcutta", which Postgres 18 rejects).
+// Tests run in UTC like the app (RelayApplication.main sets it; tests don't go through main).
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
-    jvmArgs '-Duser.timezone=UTC'
-}
-
-tasks.named('bootRun') {
     jvmArgs '-Duser.timezone=UTC'
 }
