@@ -31,6 +31,7 @@ Java 25 · Spring Boot 4.2 · Spring Data JPA (Hibernate 7) · PostgreSQL 18 · 
 | `data/` | Seed workflows, node catalog, sample payloads |
 | `scripts/` | Mock external world, smoke test, duplication check, mock LLM provider (Python 3.9+) |
 | `docs/` | Design documents (HLD, LLD) |
+| `verification/` | Kill-and-resume drill script and its recorded results ([report](verification/kill-and-resume.md)) |
 
 ## Credits
 
