@@ -60,6 +60,10 @@ public class Step {
     @Column(updatable = false)
     private String idempotencyKey;
 
+    /** For an AI step: tokens billed, summed over the first try and any repair. */
+    private Integer inputTokens;
+    private Integer outputTokens;
+
     /** For an approval step: the decision it waits for. */
     private String approvalId;
 
@@ -95,6 +99,11 @@ public class Step {
         finish(Status.FAILED, input, attempts);
         this.errorCode = code;
         this.errorMessage = message;
+    }
+
+    public void recordTokens(long input, long output) {
+        this.inputTokens = Math.toIntExact(input);
+        this.outputTokens = Math.toIntExact(output);
     }
 
     /** An approval node ran: the step waits for the decision (it finishes when the approval is decided). */
@@ -166,6 +175,14 @@ public class Step {
     /** {@code {run_id}:{node_id}:{sequence}}: same on every retry and resume, new on each loop pass. */
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public Integer getInputTokens() {
+        return inputTokens;
+    }
+
+    public Integer getOutputTokens() {
+        return outputTokens;
     }
 
     public String getApprovalId() {

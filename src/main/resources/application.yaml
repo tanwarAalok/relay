@@ -10,6 +10,8 @@ spring:
     properties:
       # Store and read timestamps as UTC regardless of the JVM or OS zone.
       hibernate.jdbc.time_zone: UTC
+      # pinned: the Anthropic SDK brings Jackson 2, and Hibernate would otherwise pick it
+      hibernate.type.json_format_mapper: org.hibernate.type.format.jackson.Jackson3JsonFormatMapper
   jackson:
     # The API contract uses snake_case field names (run_id, node_id, has_draft).
     property-naming-strategy: SNAKE_CASE

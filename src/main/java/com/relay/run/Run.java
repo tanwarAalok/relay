@@ -78,6 +78,10 @@ public class Run {
     private Instant startedAt;
     private Instant finishedAt;
 
+    /** Sum over the run's AI steps, for cost visibility (and a future max_ai_tokens cap). */
+    @Column(nullable = false)
+    private long aiTokensUsed;
+
     @Version
     private long version;
 
@@ -159,6 +163,10 @@ public class Run {
         return null;
     }
 
+    public void addAiTokens(long tokens) {
+        aiTokensUsed += tokens;
+    }
+
     public void succeed() {
         finish(RunStatus.SUCCEEDED);
     }
@@ -226,6 +234,10 @@ public class Run {
 
     public String getErrorMessage() {
         return errorMessage;
+    }
+
+    public long getAiTokensUsed() {
+        return aiTokensUsed;
     }
 
     public Instant getStartedAt() {
