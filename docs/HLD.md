@@ -2,8 +2,8 @@
 
 > **Status.** Workflow definitions, publishing, triggers, run snapshots, the worker, the
 > execution engine (deterministic nodes, retries, step cap, durable delays, crash recovery),
-> approvals with the sensitive-node gate, cancellation and the AI node are implemented. The
-> console is designed here and built in a later phase. Sections and diagram elements describing it are marked **(planned)**.
+> approvals with the sensitive-node gate, cancellation, the AI node and the console are implemented.
+> Items still to come are marked **(planned)**.
 >
 > Detailed schema, API and algorithms: [LLD.md](LLD.md).
 
@@ -33,7 +33,7 @@ an API call, executed step by step in the background with a complete trace.
 | F9 | Sensitive nodes (`order_action`) never run without an approval | ✅ |
 | F12 | Cancel a run: immediately if idle, between steps if executing | ✅ |
 | F10 | Full trace per run: inputs, outputs, attempts, timing, AI tokens | ✅ |
-| F11 | Simple console: workflows, runs, traces, pending approvals | planned |
+| F11 | Simple console: workflows, runs, traces, pending approvals | ✅ |
 
 ### Non-functional
 | Quality | Target |
@@ -50,7 +50,7 @@ an API call, executed step by step in the background with a complete trace.
 
 ```mermaid
 flowchart LR
-    builder([Builder / Operator / Approver]) -- "REST API + console<br/>(bearer token)" --> relay
+    builder([Builder / Operator / Approver]) -- "REST API (bearer token)<br/>console (login session)" --> relay
     caller([External system]) -- "POST /hooks/{id}<br/>(X-Relay-Secret)" --> relay
     relay[["Relay"]]
     relay -- "http_request, notify,<br/>order_action" --> world([External services<br/>email, chat, orders, HTTP APIs])
@@ -75,7 +75,7 @@ flowchart TB
         runapi[Run & trigger API]
         hook[Webhook endpoint]
         apprapi[Approval API]
-        console["Console (planned)"]
+        console["Console<br/>(Thymeleaf + htmx)"]
     end
 
     subgraph Core["Domain modules"]
@@ -121,7 +121,7 @@ flowchart TB
 | Node executors | One per node type; side-effect nodes send idempotency keys | ✅ |
 | Approval service | Approve / reject: approval, step and run change in one transaction | ✅ |
 | Model adapter | One chat-completions call with a JSON-schema response format via OpenRouter; tests point it at a fake endpoint | ✅ |
-| Console | Server-rendered pages for workflows, runs, traces, approvals | planned |
+| Console | Server-rendered pages (Thymeleaf) for workflows, runs, live traces, approvals; same services as the API | ✅ |
 
 ## 5. Key flows
 
@@ -288,6 +288,9 @@ The rule behind all of these: **the model suggests, the engine decides.**
   workflow ids exist. ✅
 - **Secret hygiene:** secrets are write-only in the API (masked in responses; sending the mask
   back keeps the stored value) and stripped from run snapshots. ✅
+- **Console:** sign in once with the same token; the session cookie is HttpOnly and
+  SameSite=Strict (no cross-site request carries it, the CSRF defence for its forms), never put
+  in URLs, and re-issued on sign-in. ✅
 - **Errors** never expose internals: unexpected failures return a generic 500 and are logged. ✅
 
 ## 11. Deployment

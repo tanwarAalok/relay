@@ -11,6 +11,11 @@ duplicating side effects, and never let model output skip a human approval.
 - [High-level design](docs/HLD.md): architecture, components, run lifecycle, durability and safety model
 - [Low-level design](docs/LLD.md): modules, database schema, API specification, algorithms
 
+## Console
+
+`./gradlew bootRun`, then open <http://localhost:8080/console> and sign in with the API token
+(`relay-dev-token` locally). Workflows, runs with their live step trace, and the approval inbox.
+
 ## AI node credentials
 
 The `ai` node calls a model through [OpenRouter](https://openrouter.ai) (default

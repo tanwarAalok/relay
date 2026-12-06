@@ -13,6 +13,7 @@ controller and DTOs; cross-cutting pieces live in `api` and `common`.
 com.relay
 ├── RelayApplication
 ├── api/          HTTP concerns shared by all features
+│   ├── ApiToken                the shared token, constant-time check (API filter + console login)
 │   ├── ApiTokenFilter          bearer-token check (servlet filter)
 │   ├── ApiExceptionHandler     domain exceptions → contract error body
 │   └── ErrorResponse           {"error": {message, code, details}}
@@ -46,12 +47,16 @@ com.relay
 │   ├── Approval (entity), ApprovalRepository
 │   ├── ApprovalService          approve / reject: approval + step + run in one transaction
 │   └── ApprovalController       GET /approvals, approve, reject
-└── ai/           the ai node
-    ├── AiStep                   prompt → validated JSON; one repair attempt
-    ├── ChatModel                one OpenRouter chat-completions call, JSON-schema response format
-    ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
-    ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
-    └── AiProperties             relay.ai.* settings
+├── ai/           the ai node
+│   ├── AiStep                   prompt → validated JSON; one repair attempt
+│   ├── ChatModel                one OpenRouter chat-completions call, JSON-schema response format
+│   ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
+│   ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
+│   └── AiProperties             relay.ai.* settings
+└── console/      server-rendered operator UI (Thymeleaf + htmx)
+    ├── ConsoleSecurity          session check for /console/** (redirects to login)
+    ├── ConsoleLoginController   sign in / out with the API token
+    └── ConsoleController        workflows, runs, live trace, approvals, cancel
 ```
 
 **Dependency rule:** `run → workflow → catalog`; `approval → run`; `engine → approval, run,
@@ -285,10 +290,21 @@ Approval item:
 With one shared token there is no user identity, so `decided_by` defaults to `demo-approver`
 unless the body names someone; the field always exists.
 
-### 4.4 Planned endpoints
-| Method & path | Purpose |
+### 4.4 Console ✅
+Server-rendered (Thymeleaf) under `/console`, outside the bearer filter, behind a login session.
+
+| Page | What it does |
 |---|---|
-| `GET /runs?workflow_id=&status=` | Run history for the console |
+| `GET/POST /console/login`, `POST /console/logout` | Sign in with the API token; fresh session id on sign-in |
+| `/console/workflows` | List; run a published manual workflow with JSON input |
+| `/console/runs`, `/console/runs/{id}` | Last 50 runs; one run's facts and full step trace; cancel |
+| `/console/runs/{id}/trace` | The trace section alone; htmx polls it every 2 s while the run is going |
+| `/console/approvals?status=` | Pending (approve / reject) or decided approvals |
+
+Actions are plain forms with post-redirect-get, so they work without JavaScript; htmx (webjar)
+only refreshes a live trace. A finished run renders without `hx-*` attributes, so polling stops.
+Decisions are recorded as `decided_by: "console"`. Session cookie: HttpOnly, SameSite=Strict,
+`tracking-modes: cookie`, 8 h timeout.
 
 ### 4.5 Status codes
 | Status | Meaning | Codes |
