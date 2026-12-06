@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{console/layout :: head('Workflows')}"></head>
+<body>
+<nav th:replace="~{console/layout :: nav('workflows')}"></nav>
+<main>
+    <h1>Workflows</h1>
+    <table>
+        <thead>
+        <tr><th>Workflow</th><th>Trigger</th><th>Status</th><th>Updated</th></tr>
+        </thead>
+        <tbody>
+        <tr th:each="w : ${workflows}">
+            <td>
+                <strong th:text="${w.name}">Support ticket triage</strong>
+                <div class="muted"><code th:text="${w.id}">wf_support_triage</code></div>
+                <div class="muted small" th:text="${w.description}">Description</div>
+            </td>
+            <td th:text="${w.trigger}">webhook</td>
+            <td>
+                <span class="badge" th:classappend="'status-' + ${w.status}" th:text="${w.status}">published</span>
+                <span class="badge" th:if="${w.hasDraft}">draft pending</span>
+            </td>
+            <td class="nowrap" th:text="${#temporals.format(w.updatedAt, 'yyyy-MM-dd HH:mm')}">2026-12-11 10:00</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(workflows)}"><td colspan="4" class="muted">No workflows yet.</td></tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

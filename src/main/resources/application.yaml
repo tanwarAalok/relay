@@ -1,3 +1,13 @@
+server:
+  servlet:
+    session:
+      cookie:
+        # The console's login session. SameSite=Strict: no cross-site request carries it, which
+        # is what stops a malicious page from submitting the console's approve/cancel forms.
+        same-site: strict
+        http-only: true
+      timeout: 8h
+
 spring:
   application:
     name: relay

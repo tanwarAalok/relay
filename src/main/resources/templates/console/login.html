@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{console/layout :: head('Sign in')}"></head>
+<body class="centered">
+<main class="card narrow">
+    <h1>Relay console</h1>
+    <p class="muted">Sign in with the API token (<code>RELAY_API_TOKEN</code>).</p>
+    <p class="error" th:if="${error}" th:text="${error}">Invalid token</p>
+    <form method="post" th:action="@{/console/login}">
+        <label for="token">Token</label>
+        <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>
+        <button type="submit">Sign in</button>
+    </form>
+</main>
+</body>
+</html>
