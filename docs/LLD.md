@@ -56,7 +56,14 @@ com.relay
 └── console/      server-rendered operator UI (Thymeleaf + htmx)
     ├── ConsoleSecurity          session check for /console/** (redirects to login)
     ├── ConsoleLoginController   sign in / out with the API token
-    └── ConsoleController        workflows, runs, live trace, approvals, cancel
+    ├── ConsoleController        workflows, runs, live trace, approvals, cancel, builder pages
+    └── BuilderApiController     /console/api: catalog, validate, create, save draft, publish (JSON)
+
+frontend/          the workflow builder (React + React Flow + TypeScript, built by Vite via Gradle)
+├── graph.ts       definition ⇄ canvas nodes/edges, rename, dagre auto-layout (unit-tested)
+├── Builder.tsx    canvas, palette, inspector, Validate / Save draft / Publish
+├── StepNode.tsx   a step card with one handle per outgoing edge (next, or on_true/on_false)
+└── ParamField.tsx a form field generated from a catalog param spec
 ```
 
 **Dependency rule:** `run → workflow → catalog`; `approval → run`; `engine → approval, run,
@@ -300,6 +307,11 @@ Server-rendered (Thymeleaf) under `/console`, outside the bearer filter, behind 
 | `/console/runs`, `/console/runs/{id}` | Last 50 runs; one run's facts and full step trace; cancel |
 | `/console/runs/{id}/trace` | The trace section alone; htmx polls it every 2 s while the run is going |
 | `/console/approvals?status=` | Pending (approve / reject) or decided approvals |
+| `/console/workflows/new`, `/console/workflows/{id}/edit` | The drag-and-drop builder (React app mounted in the page) |
+| `/console/api/catalog`, `/console/api/workflows[/validate\|/{id}\|/{id}/publish]` | Builder JSON endpoints; session-authenticated, writes `application/json` only |
+
+The builder saves canvas positions in the definition's `layout` field (`{node_id: {x, y}}`);
+the validator and engine ignore it. Definitions without one are laid out with dagre.
 
 Actions are plain forms with post-redirect-get, so they work without JavaScript; htmx (webjar)
 only refreshes a live trace. A finished run renders without `hx-*` attributes, so polling stops.

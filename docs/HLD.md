@@ -122,6 +122,7 @@ flowchart TB
 | Approval service | Approve / reject: approval, step and run change in one transaction | ✅ |
 | Model adapter | One chat-completions call with a JSON-schema response format via OpenRouter; tests point it at a fake endpoint | ✅ |
 | Console | Server-rendered pages (Thymeleaf) for workflows, runs, live traces, approvals; same services as the API | ✅ |
+| Workflow builder | Drag-and-drop canvas (React + React Flow) inside the console; talks to session-authenticated JSON endpoints | ✅ |
 
 ## 5. Key flows
 

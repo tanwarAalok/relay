@@ -14,7 +14,15 @@ duplicating side effects, and never let model output skip a human approval.
 ## Console
 
 `./gradlew bootRun`, then open <http://localhost:8080/console> and sign in with the API token
-(`relay-dev-token` locally). Workflows, runs with their live step trace, and the approval inbox.
+(`relay-dev-token` locally, or your `RELAY_API_TOKEN`).
+
+- **Workflows → New workflow:** a drag-and-drop builder. Drag steps from the palette, connect
+  them (conditions get true/false handles), fill in each step's form, then Validate and Publish.
+- **Runs:** each run's live step trace. **Approvals:** the approve/reject inbox.
+
+The builder is a React + React Flow app in `frontend/`. Gradle downloads Node and builds it, so
+you don't need Node installed. To work on it: `cd frontend && npm install && npm run watch`,
+alongside `./gradlew bootRun`.
 
 ## AI node credentials
 
