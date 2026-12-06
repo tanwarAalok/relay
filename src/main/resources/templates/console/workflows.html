@@ -4,7 +4,10 @@
 <body>
 <nav th:replace="~{console/layout :: nav('workflows')}"></nav>
 <main>
-    <h1>Workflows</h1>
+    <div class="page-head">
+        <h1>Workflows</h1>
+        <a class="button" th:href="@{/console/workflows/new}">New workflow</a>
+    </div>
     <p class="error" th:if="${error}" th:text="${error}">Error</p>
     <table>
         <thead>
@@ -13,7 +16,7 @@
         <tbody>
         <tr th:each="w : ${workflows}">
             <td>
-                <strong th:text="${w.name}">Support ticket triage</strong>
+                <a th:href="@{/console/workflows/{id}/edit(id=${w.id})}"><strong th:text="${w.name}">Support ticket triage</strong></a>
                 <div class="muted"><code th:text="${w.id}">wf_support_triage</code></div>
                 <div class="muted small" th:text="${w.description}">Description</div>
             </td>

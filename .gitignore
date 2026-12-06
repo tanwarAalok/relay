@@ -27,3 +27,6 @@ out/
 
 # Private interview prep (never committed)
 interview-notes/
+
+# Frontend (built into build/frontend by Gradle)
+frontend/node_modules/

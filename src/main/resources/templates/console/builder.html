@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{console/layout :: head(${workflowId} == '' ? 'New workflow' : 'Edit ' + ${workflowId})}"></head>
+<body>
+<nav th:replace="~{console/layout :: nav('workflows')}"></nav>
+<!-- The drag-and-drop builder: a React app (frontend/) mounted here. It calls /console/api with this session. -->
+<link rel="stylesheet" th:href="@{/console/builder/builder.css}">
+<div id="builder" th:data-workflow-id="${workflowId}"><p class="muted" style="padding: 16px">Loading the builder…</p></div>
+<noscript><p style="padding: 16px">The workflow builder needs JavaScript. The REST API (POST /workflows) works without it.</p></noscript>
+<script type="module" th:src="@{/console/builder/builder.js}"></script>
+</body>
+</html>

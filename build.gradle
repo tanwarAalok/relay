@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'com.github.node-gradle.node' version '7.1.0'
 }
 
 group = 'com.relay'
@@ -47,3 +48,36 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
     jvmArgs '-Duser.timezone=UTC'
 }
+
+// The workflow builder (React + React Flow) lives in frontend/. Gradle downloads its own Node,
+// builds it with the locked dependencies, and ships the bundle at /console/builder/.
+node {
+    download = true
+    version = '22.16.0'
+    nodeProjectDir = file('frontend')
+}
+
+tasks.named('npmInstall') {
+    args = ['--no-audit', '--no-fund']
+}
+
+def buildFrontend = tasks.register('buildFrontend', com.github.gradle.node.npm.task.NpmTask) {
+    dependsOn 'npmInstall'
+    args = ['run', 'build']
+    inputs.dir('frontend/src')
+    inputs.files('frontend/package.json', 'frontend/package-lock.json', 'frontend/vite.config.ts', 'frontend/tsconfig.json')
+    outputs.dir(layout.buildDirectory.dir('frontend'))
+}
+
+def testFrontend = tasks.register('testFrontend', com.github.gradle.node.npm.task.NpmTask) {
+    dependsOn 'npmInstall'
+    args = ['test']
+    inputs.dir('frontend/src')
+}
+
+tasks.named('processResources') {
+    from(buildFrontend) { into 'static/console/builder' }
+}
+
+tasks.named('check') { dependsOn testFrontend }
+

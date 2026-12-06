@@ -80,6 +80,19 @@ class ConsoleController {
         return "console/workflows";
     }
 
+    /** The drag-and-drop builder (a React app); it talks to {@link BuilderApiController}. */
+    @GetMapping("/workflows/new")
+    String newWorkflow(Model model) {
+        model.addAttribute("workflowId", "");
+        return "console/builder";
+    }
+
+    @GetMapping("/workflows/{id}/edit")
+    String editWorkflow(@PathVariable String id, Model model) {
+        model.addAttribute("workflowId", workflows.get(id).getId()); // 404 page if unknown
+        return "console/builder";
+    }
+
     @PostMapping("/workflows/{id}/run")
     String run(@PathVariable String id, @RequestParam(defaultValue = "{}") String input, RedirectAttributes flash) {
         try {
