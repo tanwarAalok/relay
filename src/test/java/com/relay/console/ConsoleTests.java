@@ -3,6 +3,10 @@ package com.relay.console;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.relay.ApiTestSupport;
+import com.relay.engine.RunWorker;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -11,6 +15,35 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** The console: server-rendered pages behind a login session. */
 class ConsoleTests extends ApiTestSupport {
+
+    @Autowired
+    RunWorker worker;
+
+    @BeforeEach
+    void quietStart() {
+        worker.drain();
+        WORLD.reset();
+    }
+
+    /** A published manual workflow with one chat notification. */
+    private String publishedWorkflow() {
+        String id = "wf_console_" + UUID.randomUUID().toString().substring(0, 8);
+        post("/workflows", """
+                {"id": "%s", "name": "Console test", "trigger": {"type": "manual"}, "entry": "hello",
+                 "nodes": [{"id": "hello", "type": "notify",
+                            "params": {"channel": "chat", "to": "#ops", "message": "hi {{trigger.body.who}}"}, "next": null}]}
+                """.formatted(id));
+        post("/workflows/" + id + "/publish", "");
+        return id;
+    }
+
+    /** Starts a run from the console form; returns its id. */
+    private String runFromConsole(String workflowId, String input) {
+        MvcTestResult result = mvc.post().uri("/console/workflows/" + workflowId + "/run")
+                .param("input", input).session(signedIn()).exchange();
+        assertThat(result).hasStatus(HttpStatus.FOUND);
+        return result.getResponse().getRedirectedUrl().substring("/console/runs/".length());
+    }
 
     protected MockHttpSession signedIn() {
         MockHttpSession session = new MockHttpSession();
@@ -73,5 +106,54 @@ class ConsoleTests extends ApiTestSupport {
     @Test
     void theStylesheetNeedsNoSession() {
         assertThat(mvc.get().uri("/console/console.css")).hasStatusOk();
+    }
+
+    @Test
+    void aManualWorkflowCanBeRunAndItsTraceShowsEachStep() {
+        String runId = runFromConsole(publishedWorkflow(), "{\"who\": \"maya\"}");
+
+        String queued = html(page("/console/runs/" + runId));
+        assertThat(queued).contains("queued", "hx-get=\"/console/runs/" + runId + "/trace\"", "every 2s");
+
+        worker.drain();
+
+        String done = html(page("/console/runs/" + runId));
+        assertThat(done).contains("succeeded", runId + ":hello:1", "hi maya", "delivered");
+        assertThat(done).doesNotContain("hx-get="); // finished: polling stops
+        assertThat(html(page("/console/runs"))).contains(runId);
+    }
+
+    @Test
+    void theTraceFragmentIsJustTheSection() {
+        String runId = runFromConsole(publishedWorkflow(), "{}");
+        String fragment = html(page("/console/runs/" + runId + "/trace"));
+        assertThat(fragment).startsWith("<section id=\"trace\"").doesNotContain("<nav");
+    }
+
+    @Test
+    void invalidJsonInputIsReportedOnTheWorkflowsPage() {
+        MvcTestResult result = mvc.post().uri("/console/workflows/" + publishedWorkflow() + "/run")
+                .param("input", "{not json").session(signedIn()).exchange();
+        assertThat(result).hasStatus(HttpStatus.FOUND).redirectedUrl().isEqualTo("/console/workflows");
+        assertThat(result).flash().hasEntrySatisfying("error", e -> assertThat(e.toString()).contains("not valid JSON"));
+    }
+
+    @Test
+    void aQueuedRunCanBeCancelled() {
+        String runId = runFromConsole(publishedWorkflow(), "{}");
+
+        assertThat(mvc.post().uri("/console/runs/" + runId + "/cancel").session(signedIn()))
+                .hasStatus(HttpStatus.FOUND).flash().containsEntry("notice", "Run cancelled.");
+        worker.drain();
+
+        assertThat(html(page("/console/runs/" + runId))).contains("cancelled");
+        assertThat(WORLD.requests()).isEmpty();
+    }
+
+    @Test
+    void anUnknownRunIsANotFoundPage() {
+        MvcTestResult result = page("/console/runs/run_nope");
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(html(result)).contains("Run &#39;run_nope&#39; not found"); // escaped by Thymeleaf
     }
 }

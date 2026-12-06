@@ -52,3 +52,4 @@ button.link { background: none; color: var(--muted); padding: 0; margin: 0; }
 .status-waiting_approval, .status-waiting, .status-pending { background: #fdf0d9; color: var(--warn); }
 .status-failed, .status-rejected { background: #fde4e1; color: var(--bad); }
 .status-cancelled, .status-closed { background: #eceef1; color: var(--muted); }
+.notice { color: var(--ok); }

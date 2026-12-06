@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{console/layout :: head('Not found')}"></head>
+<body>
+<nav th:replace="~{console/layout :: nav('')}"></nav>
+<main>
+    <h1>Not found</h1>
+    <p th:text="${message}">Run 'x' not found</p>
+</main>
+</body>
+</html>

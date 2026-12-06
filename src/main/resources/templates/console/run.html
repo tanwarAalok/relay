@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{console/layout :: head('Run')}"></head>
+<body>
+<nav th:replace="~{console/layout :: nav('runs')}"></nav>
+<main>
+    <h1>Run <code th:text="${run.runId}">run_1</code></h1>
+    <p class="notice" th:if="${notice}" th:text="${notice}">Notice</p>
+    <p class="error" th:if="${error}" th:text="${error}">Error</p>
+
+    <!-- While the run is going, htmx re-fetches this section every 2 s; a finished run renders
+         without the hx-* attributes, so polling stops by itself. -->
+    <section id="trace" th:fragment="trace"
+             th:hx-get="${live} ? @{/console/runs/{id}/trace(id=${run.runId})} : null"
+             th:hx-trigger="${live} ? 'every 2s' : null"
+             th:hx-swap="${live} ? 'outerHTML' : null">
+        <dl class="facts">
+            <dt>Status</dt>
+            <dd><span class="badge" th:classappend="'status-' + ${status}" th:text="${status}">running</span>
+                <span class="muted small" th:if="${live}">· refreshing</span></dd>
+            <dt>Workflow</dt><dd><code th:text="${run.workflowId}">wf_x</code></dd>
+            <dt>Trigger</dt><dd th:text="${#strings.toLowerCase(run.trigger)}">manual</dd>
+            <dt>Current node</dt><dd><code th:text="${run.currentNodeId} ?: '—'">node</code></dd>
+            <dt>Steps</dt><dd th:text="${run.stepsExecuted} + ' of max ' + ${run.maxSteps}">2 of max 100</dd>
+            <dt>AI tokens</dt><dd th:text="${run.aiTokensUsed}">0</dd>
+            <dt>Created</dt><dd th:text="${#temporals.format(run.createdAt, 'yyyy-MM-dd HH:mm:ss')}">time</dd>
+            <dt>Finished</dt><dd th:text="${run.finishedAt} ? ${#temporals.format(run.finishedAt, 'yyyy-MM-dd HH:mm:ss')} : '—'">time</dd>
+            <th:block th:if="${run.error}">
+                <dt>Error</dt>
+                <dd class="error"><code th:text="${run.error.code}">code</code> <span th:text="${run.error.message}">message</span></dd>
+            </th:block>
+        </dl>
+
+        <div class="actions" th:if="${!run.status.terminal}">
+            <a th:if="${status == 'waiting_approval'}" th:href="@{/console/approvals}">Decide in Approvals →</a>
+            <form method="post" th:action="@{/console/runs/{id}/cancel(id=${run.runId})}">
+                <button type="submit" class="danger">Cancel run</button>
+            </form>
+        </div>
+
+        <h2>Trace</h2>
+        <table>
+            <thead>
+            <tr><th>#</th><th>Node</th><th>Status</th><th>Attempts</th><th>Input → output</th><th>Duration</th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="s : ${run.steps}">
+                <td th:text="${s.sequence}">1</td>
+                <td><code th:text="${s.nodeId}">node</code>
+                    <div class="muted small" th:text="${s.nodeType}">notify</div></td>
+                <td><span class="badge" th:classappend="'status-' + ${s.status}" th:text="${s.status}">succeeded</span></td>
+                <td th:text="${s.attempts}">1</td>
+                <td>
+                    <div class="muted small" th:if="${s.idempotencyKey}">key <code th:text="${s.idempotencyKey}">key</code></div>
+                    <div class="muted small" th:if="${s.inputTokens != null}"
+                         th:text="'tokens: ' + ${s.inputTokens} + ' in / ' + ${s.outputTokens} + ' out'">tokens</div>
+                    <div class="muted small" th:if="${s.approvalId}">approval <code th:text="${s.approvalId}">apr</code></div>
+                    <pre th:if="${s.input}" th:text="${s.input.toPrettyString()}">{}</pre>
+                    <pre th:if="${s.output}" th:text="${s.output.toPrettyString()}">{}</pre>
+                    <div class="error small" th:if="${s.error}">
+                        <code th:text="${s.error.code}">code</code> <span th:text="${s.error.message}">message</span></div>
+                </td>
+                <td class="nowrap" th:text="${s.durationMs} != null ? ${s.durationMs} + ' ms' : '—'">9 ms</td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(run.steps)}"><td colspan="6" class="muted">No steps yet.</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

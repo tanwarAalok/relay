@@ -1,10 +1,13 @@
 package com.relay.run;
 
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface RunRepository extends JpaRepository<Run, String> {
+
+    List<Run> findTop50ByOrderByCreatedAtDesc();
 
     /** Read on its own so the engine sees a cancel request without reloading (and un-fencing) the run. */
     @Query("select r.cancelRequested from Run r where r.id = :id")

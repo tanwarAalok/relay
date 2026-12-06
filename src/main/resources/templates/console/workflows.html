@@ -5,9 +5,10 @@
 <nav th:replace="~{console/layout :: nav('workflows')}"></nav>
 <main>
     <h1>Workflows</h1>
+    <p class="error" th:if="${error}" th:text="${error}">Error</p>
     <table>
         <thead>
-        <tr><th>Workflow</th><th>Trigger</th><th>Status</th><th>Updated</th></tr>
+        <tr><th>Workflow</th><th>Trigger</th><th>Status</th><th>Updated</th><th></th></tr>
         </thead>
         <tbody>
         <tr th:each="w : ${workflows}">
@@ -22,8 +23,16 @@
                 <span class="badge" th:if="${w.hasDraft}">draft pending</span>
             </td>
             <td class="nowrap" th:text="${#temporals.format(w.updatedAt, 'yyyy-MM-dd HH:mm')}">2026-12-11 10:00</td>
+            <td>
+                <form th:if="${w.runnable}" method="post" th:action="@{/console/workflows/{id}/run(id=${w.id})}">
+                    <label th:for="'input-' + ${w.id}">Input (JSON)</label>
+                    <textarea th:id="'input-' + ${w.id}" name="input" rows="3" cols="28">{}</textarea>
+                    <button type="submit">Run</button>
+                </form>
+                <span th:if="${w.trigger == 'webhook'}" class="muted small">POST /hooks/<span th:text="${w.id}">id</span></span>
+            </td>
         </tr>
-        <tr th:if="${#lists.isEmpty(workflows)}"><td colspan="4" class="muted">No workflows yet.</td></tr>
+        <tr th:if="${#lists.isEmpty(workflows)}"><td colspan="5" class="muted">No workflows yet.</td></tr>
         </tbody>
     </table>
 </main>

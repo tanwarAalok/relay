@@ -9,6 +9,7 @@ import com.relay.workflow.Workflow;
 import com.relay.workflow.WorkflowService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -85,6 +86,11 @@ public class RunService {
         }
         // it finished between our read and the updates
         throw new ConflictException("run_already_finished", "Run '" + runId + "' has already finished");
+    }
+
+    /** The 50 most recent runs, newest first. */
+    public List<Run> recent() {
+        return runs.findTop50ByOrderByCreatedAtDesc();
     }
 
     /** The run with its step trace, read in one transaction so both reflect the same moment. */
