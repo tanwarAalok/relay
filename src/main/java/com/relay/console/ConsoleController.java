@@ -1,5 +1,7 @@
 package com.relay.console;
 
+import com.relay.approval.Approval;
+import com.relay.approval.ApprovalService;
 import com.relay.common.BadRequestException;
 import com.relay.common.ConflictException;
 import com.relay.common.NotFoundException;
@@ -52,13 +54,18 @@ class ConsoleController {
         }
     }
 
+    /** Recorded as decided_by: the console has one shared sign-in, not per-user identities. */
+    static final String DECIDER = "console";
+
     private final WorkflowService workflows;
     private final RunService runs;
+    private final ApprovalService approvals;
     private final JsonMapper json;
 
-    ConsoleController(WorkflowService workflows, RunService runs, JsonMapper json) {
+    ConsoleController(WorkflowService workflows, RunService runs, ApprovalService approvals, JsonMapper json) {
         this.workflows = workflows;
         this.runs = runs;
+        this.approvals = approvals;
         this.json = json;
     }
 
@@ -117,6 +124,40 @@ class ConsoleController {
             flash.addFlashAttribute("error", e.getMessage());
         }
         return "redirect:/console/runs/" + id;
+    }
+
+    @GetMapping("/approvals")
+    String approvals(@RequestParam(defaultValue = "pending") String status, Model model) {
+        Approval.Status filter = switch (status) {
+            case "approved" -> Approval.Status.APPROVED;
+            case "rejected" -> Approval.Status.REJECTED;
+            case "closed" -> Approval.Status.CLOSED;
+            default -> Approval.Status.PENDING;
+        };
+        model.addAttribute("approvals", approvals.list(filter));
+        model.addAttribute("filter", filter.name().toLowerCase());
+        return "console/approvals";
+    }
+
+    @PostMapping("/approvals/{id}/approve")
+    String approve(@PathVariable String id, RedirectAttributes flash) {
+        return decide(id, true, flash);
+    }
+
+    @PostMapping("/approvals/{id}/reject")
+    String reject(@PathVariable String id, RedirectAttributes flash) {
+        return decide(id, false, flash);
+    }
+
+    private String decide(String id, boolean approve, RedirectAttributes flash) {
+        try {
+            Approval approval = approvals.decide(id, approve, DECIDER);
+            flash.addFlashAttribute("notice", (approve ? "Approved: run " : "Rejected: run ")
+                    + approval.getRunId() + (approve ? " continues." : " is cancelled."));
+        } catch (ConflictException e) {
+            flash.addFlashAttribute("error", e.getMessage()); // decided elsewhere, or run no longer waiting
+        }
+        return "redirect:/console/approvals";
     }
 
     @ExceptionHandler(NotFoundException.class)

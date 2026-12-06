@@ -156,4 +156,52 @@ class ConsoleTests extends ApiTestSupport {
         assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(html(result)).contains("Run &#39;run_nope&#39; not found"); // escaped by Thymeleaf
     }
+
+    /** A published manual workflow that asks for approval, then notifies. */
+    private String workflowWithApproval() {
+        String id = "wf_console_" + UUID.randomUUID().toString().substring(0, 8);
+        post("/workflows", """
+                {"id": "%s", "name": "Console approval", "trigger": {"type": "manual"}, "entry": "gate",
+                 "nodes": [{"id": "gate", "type": "approval", "params": {"message": "Ship it, %s?"}, "next": "tell"},
+                           {"id": "tell", "type": "notify",
+                            "params": {"channel": "chat", "to": "#ops", "message": "approved"}, "next": null}]}
+                """.formatted(id, id));
+        post("/workflows/" + id + "/publish", "");
+        return id;
+    }
+
+    private String pendingApprovalId(String runId) {
+        return json(get("/runs/" + runId)).path("steps").path(0).path("approval_id").asString();
+    }
+
+    @Test
+    void approvingFromTheInboxResumesTheRun() {
+        String workflowId = workflowWithApproval();
+        String runId = runFromConsole(workflowId, "{}");
+        worker.drain();
+        String approvalId = pendingApprovalId(runId);
+        assertThat(html(page("/console/approvals"))).contains("Ship it, " + workflowId, approvalId, "Approve");
+
+        assertThat(mvc.post().uri("/console/approvals/" + approvalId + "/approve").session(signedIn()))
+                .hasStatus(HttpStatus.FOUND).flash().containsEntry("notice", "Approved: run " + runId + " continues.");
+        worker.drain();
+
+        assertThat(json(get("/runs/" + runId)).path("status").asString()).isEqualTo("succeeded");
+        assertThat(html(page("/console/approvals?status=approved"))).contains(approvalId, "console");
+        assertThat(html(page("/console/approvals"))).doesNotContain(approvalId);
+    }
+
+    @Test
+    void rejectingCancelsTheRunAndDecidingTwiceIsReported() {
+        String runId = runFromConsole(workflowWithApproval(), "{}");
+        worker.drain();
+        String approvalId = pendingApprovalId(runId);
+
+        mvc.post().uri("/console/approvals/" + approvalId + "/reject").session(signedIn()).exchange();
+        assertThat(mvc.post().uri("/console/approvals/" + approvalId + "/approve").session(signedIn()))
+                .flash().containsKey("error");
+
+        assertThat(json(get("/runs/" + runId)).path("status").asString()).isEqualTo("cancelled");
+        assertThat(WORLD.requests()).isEmpty();
+    }
 }
