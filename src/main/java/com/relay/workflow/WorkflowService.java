@@ -73,6 +73,12 @@ public class WorkflowService {
         return workflow;
     }
 
+    /** Checks a definition against the catalog without saving it (the builder's Validate button). */
+    public List<ValidationError> validate(JsonNode definition) {
+        requireDraftShape(definition);
+        return validator.validate(definition);
+    }
+
     /**
      * Validates the draft against the catalog and promotes it to published. Publishing a
      * workflow with no pending draft is a no-op, so retries are safe.

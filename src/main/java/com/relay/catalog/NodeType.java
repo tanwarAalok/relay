@@ -18,6 +18,7 @@ import java.util.Map;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record NodeType(
         String type,
+        String description,
         @JsonProperty("side_effect") @JsonSetter(nulls = Nulls.AS_EMPTY) boolean sideEffect,
         @JsonProperty("requires_approval") @JsonSetter(nulls = Nulls.AS_EMPTY) boolean requiresApproval,
         Map<String, ParamSpec> params,

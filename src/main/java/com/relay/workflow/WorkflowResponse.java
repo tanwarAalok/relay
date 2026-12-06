@@ -16,7 +16,7 @@ public record WorkflowResponse(
         Instant createdAt,
         Instant updatedAt) {
 
-    static WorkflowResponse from(Workflow workflow) {
+    public static WorkflowResponse from(Workflow workflow) {
         return new WorkflowResponse(
                 workflow.getId(),
                 workflow.getName(),

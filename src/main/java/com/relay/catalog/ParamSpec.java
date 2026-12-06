@@ -12,7 +12,8 @@ public record ParamSpec(
         String type,
         @JsonSetter(nulls = Nulls.AS_EMPTY) boolean required,
         @JsonSetter(nulls = Nulls.AS_EMPTY) boolean templatable,
-        @JsonProperty("enum") List<String> allowedValues) {
+        @JsonProperty("enum") List<String> allowedValues,
+        String description) {
 
     public ParamSpec {
         allowedValues = allowedValues == null ? List.of() : List.copyOf(allowedValues);
