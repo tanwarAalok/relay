@@ -11,18 +11,24 @@ duplicating side effects, and never let model output skip a human approval.
 - [High-level design](docs/HLD.md): architecture, components, run lifecycle, durability and safety model
 - [Low-level design](docs/LLD.md): modules, database schema, API specification, algorithms
 
-## Console
+## Web app
 
-`./gradlew bootRun`, then open <http://localhost:8080/console> and sign in with the API token
-(`relay-dev-token` locally, or your `RELAY_API_TOKEN`).
+`./gradlew bootRun`, then open <http://localhost:8080> and sign in with the API token
+(`relay-dev-token` unless you set `RELAY_API_TOKEN`). Start the mock world too
+(`python scripts/mock_world.py`), so steps that notify or call HTTP have something to talk to.
 
-- **Workflows → New workflow:** a drag-and-drop builder. Drag steps from the palette, connect
-  them (conditions get true/false handles), fill in each step's form, then Validate and Publish.
-- **Runs:** each run's live step trace. **Approvals:** the approve/reject inbox.
+- **Dashboard:** what's running, waiting and failing, and approvals you can decide in place.
+- **Workflows:** each workflow's flow, how it starts (a Run button, or the webhook's curl), and
+  its recent runs. **New workflow** opens the drag-and-drop builder: drag steps, connect them
+  (conditions get true/false handles), fill each step's form, Validate, Publish.
+- **Runs:** a live list; each run shows the path it took over the graph and a step timeline
+  with input, output, retries and idempotency keys. Cancel, approve or reject from there.
+- **Approvals:** the pending inbox and the decided history.
 
-The builder is a React + React Flow app in `frontend/`. Gradle downloads Node and builds it, so
-you don't need Node installed. To work on it: `cd frontend && npm install && npm run watch`,
-alongside `./gradlew bootRun`.
+The app is a separate React client (`frontend/`, TypeScript) that uses only the public REST API.
+Gradle downloads Node and builds it into the jar, so you don't need Node to run Relay. To work
+on the frontend with hot reload: `cd frontend && npm install && npm run dev`, then open
+<http://localhost:5173/app/> (it proxies `/api` to the Spring app on :8080).
 
 ## AI node credentials
 

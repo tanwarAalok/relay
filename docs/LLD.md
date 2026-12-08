@@ -13,7 +13,7 @@ controller and DTOs; cross-cutting pieces live in `api` and `common`.
 com.relay
 ├── RelayApplication
 ├── api/          HTTP concerns shared by all features
-│   ├── ApiToken                the shared token, constant-time check (API filter + console login)
+│   ├── ApiToken                the shared token, constant-time check (bearer filter + session sign-in)
 │   ├── ApiTokenFilter          bearer-token check (servlet filter)
 │   ├── ApiExceptionHandler     domain exceptions → contract error body
 │   └── ErrorResponse           {"error": {message, code, details}}
@@ -47,23 +47,21 @@ com.relay
 │   ├── Approval (entity), ApprovalRepository
 │   ├── ApprovalService          approve / reject: approval + step + run in one transaction
 │   └── ApprovalController       GET /approvals, approve, reject
-├── ai/           the ai node
-│   ├── AiStep                   prompt → validated JSON; one repair attempt
-│   ├── ChatModel                one OpenRouter chat-completions call, JSON-schema response format
-│   ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
-│   ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
-│   └── AiProperties             relay.ai.* settings
-└── console/      server-rendered operator UI (Thymeleaf + htmx)
-    ├── ConsoleSecurity          session check for /console/** (redirects to login)
-    ├── ConsoleLoginController   sign in / out with the API token
-    ├── ConsoleController        workflows, runs, live trace, approvals, cancel, builder pages
-    └── BuilderApiController     /console/api: catalog, validate, create, save draft, publish (JSON)
+└── ai/           the ai node
+    ├── AiStep                   prompt → validated JSON; one repair attempt
+    ├── ChatModel                one OpenRouter chat-completions call, JSON-schema response format
+    ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
+    ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
+    └── AiProperties             relay.ai.* settings
+(api/ also holds SessionController: /auth/session sign-in for browsers, and WebAppConfig: serves /app/)
 
-frontend/          the workflow builder (React + React Flow + TypeScript, built by Vite via Gradle)
+frontend/          the web app: React + TypeScript, Vite, React Router, TanStack Query, Tailwind
+├── api.ts         typed client of the REST API (session cookie + X-Relay-Client header)
+├── pages/         Dashboard, Workflows, WorkflowDetail, WorkflowEditor, Runs, RunDetail, Approvals, Login
+├── Builder.tsx    drag-and-drop canvas (React Flow), palette, inspector, Validate / Save / Publish
+├── FlowView.tsx   read-only graph; for a run, colours steps by outcome and highlights the path taken
 ├── graph.ts       definition ⇄ canvas nodes/edges, rename, dagre auto-layout (unit-tested)
-├── Builder.tsx    canvas, palette, inspector, Validate / Save draft / Publish
-├── StepNode.tsx   a step card with one handle per outgoing edge (next, or on_true/on_false)
-└── ParamField.tsx a form field generated from a catalog param spec
+└── StepNode.tsx, ParamField.tsx, RunDialog.tsx, ui.tsx, format.ts
 ```
 
 **Dependency rule:** `run → workflow → catalog`; `approval → run`; `engine → approval, run,
@@ -297,26 +295,21 @@ Approval item:
 With one shared token there is no user identity, so `decided_by` defaults to `demo-approver`
 unless the body names someone; the field always exists.
 
-### 4.4 Console ✅
-Server-rendered (Thymeleaf) under `/console`, outside the bearer filter, behind a login session.
-
-| Page | What it does |
+### 4.4 Endpoints for clients and the web app ✅
+| Method & path | Purpose |
 |---|---|
-| `GET/POST /console/login`, `POST /console/logout` | Sign in with the API token; fresh session id on sign-in |
-| `/console/workflows` | List; run a published manual workflow with JSON input |
-| `/console/runs`, `/console/runs/{id}` | Last 50 runs; one run's facts and full step trace; cancel |
-| `/console/runs/{id}/trace` | The trace section alone; htmx polls it every 2 s while the run is going |
-| `/console/approvals?status=` | Pending (approve / reject) or decided approvals |
-| `/console/workflows/new`, `/console/workflows/{id}/edit` | The drag-and-drop builder (React app mounted in the page) |
-| `/console/api/catalog`, `/console/api/workflows[/validate\|/{id}\|/{id}/publish]` | Builder JSON endpoints; session-authenticated, writes `application/json` only |
+| `GET /runs?workflow_id=&status=&limit=` | Runs newest first, summaries only (limit 1–200, default 50) |
+| `GET /catalog` | Node and trigger types with their params (builders render forms from it) |
+| `POST /workflows/validate` | The publish validator without saving: `{valid, errors}` |
+| `POST / GET / DELETE /auth/session` | Browser sign-in: trade the token for an HttpOnly, SameSite=Strict session cookie |
+| `GET /app/**` | The web app; paths without a file extension get `index.html` (client-side routes) |
+
+A session authorizes an API call only together with the `X-Relay-Client` header. A cross-site page
+can't add a custom header without a CORS preflight, which isn't allowed, so a session cookie alone
+never authorizes anything (CSRF), on top of SameSite=Strict. Scripts keep using the bearer token.
 
 The builder saves canvas positions in the definition's `layout` field (`{node_id: {x, y}}`);
 the validator and engine ignore it. Definitions without one are laid out with dagre.
-
-Actions are plain forms with post-redirect-get, so they work without JavaScript; htmx (webjar)
-only refreshes a live trace. A finished run renders without `hx-*` attributes, so polling stops.
-Decisions are recorded as `decided_by: "console"`. Session cookie: HttpOnly, SameSite=Strict,
-`tracking-modes: cookie`, 8 h timeout.
 
 ### 4.5 Status codes
 | Status | Meaning | Codes |
