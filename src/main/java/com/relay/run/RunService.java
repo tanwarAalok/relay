@@ -10,6 +10,7 @@ import com.relay.workflow.WorkflowService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -89,6 +90,11 @@ public class RunService {
     }
 
     /** The 50 most recent runs, newest first. */
+    @Transactional(readOnly = true)
+    public List<Run> search(String workflowId, RunStatus status, int limit) {
+        return runs.search(workflowId, status, Limit.of(limit));
+    }
+
     public List<Run> recent() {
         return runs.findTop50ByOrderByCreatedAtDesc();
     }

@@ -1,11 +1,16 @@
 package com.relay.run;
 
+import com.relay.common.BadRequestException;
 import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
@@ -35,6 +40,22 @@ class RunController {
                 : ResponseEntity.accepted().body(new CancelResponse(runId, status, true));
     }
 
+    /** Newest first. {@code status} is lowercase (queued, running, ...); {@code limit} is 1–200. */
+    @GetMapping("/runs")
+    List<RunSummary> list(@RequestParam(name = "workflow_id", required = false) String workflowId,
+                          @RequestParam(required = false) String status,
+                          @RequestParam(defaultValue = "50") int limit) {
+        RunStatus parsed = null;
+        if (status != null && !status.isBlank()) {
+            try {
+                parsed = RunStatus.valueOf(status.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("invalid_status", "Unknown run status '" + status + "'");
+            }
+        }
+        return service.search(workflowId, parsed, Math.clamp(limit, 1, 200)).stream().map(RunSummary::from).toList();
+    }
+
     @GetMapping("/runs/{runId}")
     RunResponse get(@PathVariable String runId) {
         return service.view(runId);
@@ -44,6 +65,16 @@ class RunController {
         return ResponseEntity.accepted()
                 .location(URI.create("/runs/" + run.getId()))
                 .body(new TriggerResponse(run.getId(), run.getStatus()));
+    }
+
+    /** A run in a list: no trace, input or snapshot. */
+    record RunSummary(String runId, String workflowId, RunStatus status, RunTrigger trigger, String currentNodeId,
+                      int stepsExecuted, long aiTokensUsed, String errorCode, Instant createdAt, Instant finishedAt) {
+
+        static RunSummary from(Run r) {
+            return new RunSummary(r.getId(), r.getWorkflowId(), r.getStatus(), r.getTrigger(), r.getCurrentNodeId(),
+                    r.getStepsExecuted(), r.getAiTokensUsed(), r.getErrorCode(), r.getCreatedAt(), r.getFinishedAt());
+        }
     }
 
     record TriggerRequest(JsonNode input) {

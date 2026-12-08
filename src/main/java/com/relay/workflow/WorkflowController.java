@@ -46,6 +46,16 @@ class WorkflowController {
         return WorkflowResponse.from(service.update(id, definition));
     }
 
+    record ValidationResult(boolean valid, List<ValidationError> errors) {
+    }
+
+    /** Checks a definition against the catalog without saving anything (the builder's Validate). */
+    @PostMapping("/validate")
+    ValidationResult validate(@RequestBody JsonNode definition) {
+        List<ValidationError> errors = service.validate(definition);
+        return new ValidationResult(errors.isEmpty(), errors);
+    }
+
     /** Validates the draft against the catalog and makes it the runnable definition. */
     @PostMapping("/{id}/publish")
     WorkflowResponse publish(@PathVariable String id) {

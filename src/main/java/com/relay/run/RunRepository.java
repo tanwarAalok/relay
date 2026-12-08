@@ -1,6 +1,7 @@
 package com.relay.run;
 
 import java.util.List;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -8,6 +9,14 @@ import org.springframework.data.jpa.repository.Query;
 public interface RunRepository extends JpaRepository<Run, String> {
 
     List<Run> findTop50ByOrderByCreatedAtDesc();
+
+    /** Newest first; a null filter matches everything. */
+    @Query("""
+            select r from Run r
+             where (:workflowId is null or r.workflowId = :workflowId)
+               and (:status is null or r.status = :status)
+             order by r.createdAt desc""")
+    List<Run> search(String workflowId, RunStatus status, Limit limit);
 
     /** Read on its own so the engine sees a cancel request without reloading (and un-fencing) the run. */
     @Query("select r.cancelRequested from Run r where r.id = :id")
