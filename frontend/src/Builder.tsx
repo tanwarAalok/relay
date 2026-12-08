@@ -4,6 +4,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useMemo, useState } from "react";
 import { ApiError, api } from "./api";
+import { Button, StatusBadge } from "./ui";
 import { CanvasContext, StepNode } from "./StepNode";
 import { ParamField } from "./ParamField";
 import { edge, nextId, renameNode, toDefinition, toGraph, type StepNode as StepNodeType } from "./graph";
@@ -19,7 +20,8 @@ const requiredFirst = (params: Record<string, ParamSpec>) =>
 type Meta = Omit<Definition, "nodes" | "layout" | "entry">;
 type Status = { kind: "ok" | "error" | "busy"; text: string; errors?: ValidationError[] } | null;
 
-export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Workflow | null }) {
+/** The canvas editor. {@code onSaved} runs after the first save of a new workflow, with its id. */
+export function Builder({ catalog, workflow, onSaved }: { catalog: Catalog; workflow: Workflow | null; onSaved: (id: string) => void }) {
   const initial: Definition = workflow?.draft_definition ?? workflow?.published_definition ?? {
     id: "", name: "", trigger: { type: "manual" }, entry: "", nodes: [],
   };
@@ -74,7 +76,7 @@ export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Wor
     try {
       await action();
     } catch (e) {
-      const err = e instanceof ApiError ? e : new ApiError(String(e), "error", []);
+      const err = e instanceof ApiError ? e : new ApiError(String(e), 0, "error", []);
       setStatus({ kind: "error", text: err.message, errors: err.details });
     }
   };
@@ -92,17 +94,16 @@ export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Wor
     } else {
       await api.create(definition());
       setSaved(true);
-      history.replaceState(null, "", `/console/workflows/${encodeURIComponent(meta.id)}/edit`);
+      onSaved(meta.id);
     }
     setStatus({ kind: "ok", text: "Draft saved. Triggers keep using the published version until you publish." });
   });
 
   const publish = () => run("Publishing", async () => {
     if (saved) await api.save(definition());
-    else { await api.create(definition()); setSaved(true); }
+    else { await api.create(definition()); setSaved(true); onSaved(meta.id); }
     await api.publish(meta.id);
     setPublished(true);
-    history.replaceState(null, "", `/console/workflows/${encodeURIComponent(meta.id)}/edit`);
     setStatus({ kind: "ok", text: "Published: new runs use this version." });
   });
 
@@ -137,30 +138,32 @@ export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Wor
 
   return (
     <CanvasContext.Provider value={{ catalog, entry, invalid }}>
-      <div className="builder">
-        <header className="toolbar">
-          <div className="title">
-            <strong>{meta.name || "Untitled workflow"}</strong>
-            <code>{meta.id || "no id yet"}</code>
-            <span className={`badge status-${published ? "published" : "draft"}`}>{published ? "published" : "draft"}</span>
+      <div className="flex h-full flex-col">
+        <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <strong className="truncate">{meta.name || "Untitled workflow"}</strong>
+            <code className="text-xs text-slate-400">{meta.id || "no id yet"}</code>
+            <StatusBadge status={published ? "published" : "draft"} />
           </div>
-          <div className="buttons">
-            <button className="secondary" onClick={validate} disabled={status?.kind === "busy"}>Validate</button>
-            <button className="secondary" onClick={save} disabled={status?.kind === "busy" || !meta.id}>Save draft</button>
-            <button className="approve" onClick={publish} disabled={status?.kind === "busy" || !meta.id}>Publish</button>
+          <div className="flex gap-2">
+            <Button onClick={validate} disabled={status?.kind === "busy"}>Validate</Button>
+            <Button onClick={save} disabled={status?.kind === "busy" || !meta.id}>Save draft</Button>
+            <Button variant="success" onClick={publish} disabled={status?.kind === "busy" || !meta.id}>Publish</Button>
           </div>
         </header>
         {status && (
-          <div className={`status status-${status.kind}`} role="status">
+          <div role="status" className={`border-b px-5 py-2 text-sm ${
+            status.kind === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : status.kind === "error" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
             {status.text}
             {status.errors && status.errors.length > 0 && (
-              <ul>{status.errors.map((e, i) => <li key={i}><code>{e.code}</code> {e.message}</li>)}</ul>
+              <ul className="mt-1 list-disc pl-5">{status.errors.map((e, i) => <li key={i}><code>{e.code}</code> {e.message}</li>)}</ul>
             )}
           </div>
         )}
-        <div className="workspace">
+        <div className="grid min-h-0 flex-1 grid-cols-[200px_1fr_320px]">
           <Palette catalog={catalog} />
-          <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+          <div className="relative min-w-0" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -178,9 +181,9 @@ export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Wor
               <Controls />
               <MiniMap pannable zoomable />
             </ReactFlow>
-            {nodes.length === 0 && <div className="canvas-empty">Drag a step from the left to start.</div>}
+            {nodes.length === 0 && <div className="pointer-events-none absolute inset-0 grid place-items-center text-slate-400">Drag a step from the left to start.</div>}
           </div>
-          <aside className="inspector">
+          <aside className="overflow-y-auto border-l border-slate-200 bg-white p-4">
             {node
               ? <NodeInspector
                   key={node.id}
@@ -202,20 +205,20 @@ export function Builder({ catalog, workflow }: { catalog: Catalog; workflow: Wor
 
 function Palette({ catalog }: { catalog: Catalog }) {
   return (
-    <aside className="palette">
-      <h3>Steps</h3>
-      <p className="help">Drag onto the canvas, then connect the dots.</p>
+    <aside className="overflow-y-auto border-r border-slate-200 bg-white p-3">
+      <h3 className="text-sm font-semibold">Steps</h3>
+      <p className="help mb-3">Drag onto the canvas, then connect the dots.</p>
       {Object.values(catalog.nodes).sort((a, b) => a.type.localeCompare(b.type)).map((spec) => (
         <div
           key={spec.type}
-          className={`palette-item step-${spec.type}`}
+          className={`mb-2 flex cursor-grab flex-wrap items-center gap-1.5 rounded-md border border-l-4 bg-white px-2.5 py-2 text-sm shadow-sm active:cursor-grabbing step-${spec.type}`}
           draggable
           onDragStart={(e) => { e.dataTransfer.setData("application/relay-node", spec.type); e.dataTransfer.effectAllowed = "move"; }}
           title={spec.description ?? spec.type}
         >
           <strong>{spec.type}</strong>
-          {spec.requires_approval && <span className="tag gated">gated</span>}
-          {spec.side_effect && <span className="tag">side effect</span>}
+          {spec.requires_approval && <span className="rounded bg-rose-50 px-1.5 text-[10px] text-rose-700">gated</span>}
+          {spec.side_effect && <span className="rounded bg-slate-100 px-1.5 text-[10px] text-slate-600">side effect</span>}
         </div>
       ))}
     </aside>
@@ -240,7 +243,7 @@ function NodeInspector({ catalog, node, isEntry, onParams, onRename, onMakeEntry
   };
   return (
     <div>
-      <h3>{node.data.type} step</h3>
+      <h3 className="text-base font-semibold">{node.data.type} step</h3>
       {spec?.description && <p className="help">{spec.description}</p>}
       <label className="field"><span className="field-label">Step id</span>
         <input
@@ -253,9 +256,9 @@ function NodeInspector({ catalog, node, isEntry, onParams, onRename, onMakeEntry
       {requiredFirst(spec?.params ?? {}).map(([name, p]) => (
         <ParamField key={name} name={name} spec={p} value={node.data.params[name]} onChange={(v) => set(name, v)} />
       ))}
-      <div className="buttons">
-        {!isEntry && <button className="secondary" onClick={onMakeEntry}>Start here</button>}
-        <button className="danger" onClick={onRemove}>Delete step</button>
+      <div className="mt-4 flex gap-2">
+        {!isEntry && <Button onClick={onMakeEntry}>Start here</Button>}
+        <Button variant="danger" onClick={onRemove}>Delete step</Button>
       </div>
     </div>
   );
@@ -276,7 +279,7 @@ function WorkflowInspector({ catalog, meta, locked, onChange }: {
   const maxSteps = meta.limits?.max_steps;
   return (
     <div>
-      <h3>Workflow</h3>
+      <h3 className="text-base font-semibold">Workflow</h3>
       <p className="help">Click a step to edit it. Click the canvas to come back here.</p>
       <label className="field"><span className="field-label">Id<span className="req"> *</span></span>
         <input value={meta.id} disabled={locked} placeholder="wf_my_flow" onChange={(e) => onChange({ ...meta, id: e.target.value.trim() })} />

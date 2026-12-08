@@ -1,11 +1,15 @@
-import type { Catalog, Definition, ValidationError, Workflow } from "./types";
+import type { Approval, Catalog, Definition, Run, RunStatus, RunSummary, ValidationError, Workflow, WorkflowSummary } from "./types";
 
-/** Calls the console's builder endpoints; the session cookie authenticates them. */
-const BASE = "/console/api";
+// In development the Vite server proxies /api to Spring; in production Spring serves this app itself.
+const BASE = import.meta.env.DEV ? "/api" : "";
+
+/** Fired when the API answers 401: the app swaps to the sign-in page. */
+export const SIGNED_OUT = "relay:signed-out";
 
 export class ApiError extends Error {
   constructor(
     message: string,
+    readonly status: number,
     readonly code: string,
     readonly details: ValidationError[],
   ) {
@@ -16,26 +20,49 @@ export class ApiError extends Error {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(BASE + path, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    // The API accepts the session cookie only with this header: a cross-site page can't send it.
+    headers: { "X-Relay-Client": "web", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (response.redirected && response.url.includes("/console/login")) {
-    throw new ApiError("Your session ended. Sign in again (unsaved changes are kept in this tab).", "signed_out", []);
-  }
+  if (response.status === 204) return undefined as T;
   const json = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/session") window.dispatchEvent(new Event(SIGNED_OUT));
     const error = json?.error ?? {};
-    throw new ApiError(error.message ?? `Request failed (${response.status})`, error.code ?? "error", error.details ?? []);
+    throw new ApiError(error.message ?? `Request failed (${response.status})`, response.status, error.code ?? "error", error.details ?? []);
   }
   return json as T;
 }
 
+const id = encodeURIComponent;
+
 export const api = {
+  session: () => call<{ signed_in: boolean }>("GET", "/auth/session").then(() => true, () => false),
+  signIn: (token: string) => call<{ signed_in: boolean }>("POST", "/auth/session", { token }),
+  signOut: () => call<void>("DELETE", "/auth/session"),
+
   catalog: () => call<Catalog>("GET", "/catalog"),
-  workflow: (id: string) => call<Workflow>("GET", `/workflows/${encodeURIComponent(id)}`),
-  validate: (definition: Definition) =>
-    call<{ valid: boolean; errors: ValidationError[] }>("POST", "/workflows/validate", definition),
+  workflows: () => call<WorkflowSummary[]>("GET", "/workflows"),
+  workflow: (workflowId: string) => call<Workflow>("GET", `/workflows/${id(workflowId)}`),
+  validate: (definition: Definition) => call<{ valid: boolean; errors: ValidationError[] }>("POST", "/workflows/validate", definition),
   create: (definition: Definition) => call<Workflow>("POST", "/workflows", definition),
-  save: (definition: Definition) => call<Workflow>("PUT", `/workflows/${encodeURIComponent(definition.id)}`, definition),
-  publish: (id: string) => call<Workflow>("POST", `/workflows/${encodeURIComponent(id)}/publish`),
+  save: (definition: Definition) => call<Workflow>("PUT", `/workflows/${id(definition.id)}`, definition),
+  publish: (workflowId: string) => call<Workflow>("POST", `/workflows/${id(workflowId)}/publish`),
+  trigger: (workflowId: string, input: unknown) =>
+    call<{ run_id: string; status: RunStatus }>("POST", `/workflows/${id(workflowId)}/trigger`, { input }),
+
+  runs: (filter: { workflowId?: string; status?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (filter.workflowId) query.set("workflow_id", filter.workflowId);
+    if (filter.status) query.set("status", filter.status);
+    query.set("limit", String(filter.limit ?? 50));
+    return call<RunSummary[]>("GET", `/runs?${query}`);
+  },
+  run: (runId: string) => call<Run>("GET", `/runs/${id(runId)}`),
+  cancel: (runId: string) => call<{ status: RunStatus; cancel_requested: boolean }>("POST", `/runs/${id(runId)}/cancel`),
+
+  approvals: (status = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
+  approve: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/approve`, { decided_by: "web app" }),
+  reject: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/reject`, { decided_by: "web app" }),
 };

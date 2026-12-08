@@ -1,31 +1,76 @@
-import { ReactFlowProvider } from "@xyflow/react";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import "@xyflow/react/dist/style.css";
-import "./builder.css";
-import { StrictMode, useEffect, useState } from "react";
+import "./index.css";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { api } from "./api";
-import { Builder } from "./Builder";
-import type { Catalog, Workflow } from "./types";
+import { RouterProvider, createBrowserRouter, useRouteError } from "react-router";
+import { SIGNED_OUT, api } from "./api";
+import { Layout } from "./Layout";
+import { Approvals } from "./pages/Approvals";
+import { Dashboard } from "./pages/Dashboard";
+import { Login } from "./pages/Login";
+import { RunDetail } from "./pages/RunDetail";
+import { Runs } from "./pages/Runs";
+import { WorkflowDetail } from "./pages/WorkflowDetail";
+import { WorkflowEditor } from "./pages/WorkflowEditor";
+import { Workflows } from "./pages/Workflows";
+import { ErrorNote, Loading } from "./ui";
 
-/** Mounted by the console's builder page: <div id="builder" data-workflow-id="..."> (empty for a new one). */
-function App({ workflowId }: { workflowId: string }) {
-  const [loaded, setLoaded] = useState<{ catalog: Catalog; workflow: Workflow | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    Promise.all([api.catalog(), workflowId ? api.workflow(workflowId) : Promise.resolve(null)])
-      .then(([catalog, workflow]) => setLoaded({ catalog, workflow }))
-      .catch((e: Error) => setError(e.message));
-  }, [workflowId]);
-  if (error) return <p className="error">{error}</p>;
-  if (!loaded) return <p className="muted">Loading…</p>;
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 2000 } },
+});
+
+function CrashPage() {
+  const error = useRouteError();
+  console.error(error);
   return (
-    <ReactFlowProvider>
-      <Builder catalog={loaded.catalog} workflow={loaded.workflow} />
-    </ReactFlowProvider>
+    <div className="mx-auto max-w-xl space-y-3 p-10">
+      <h1 className="text-lg font-semibold">Something went wrong on this page</h1>
+      <ErrorNote error={error} />
+      <a href={import.meta.env.BASE_URL} className="text-sm text-indigo-600 hover:underline">Back to the dashboard</a>
+    </div>
   );
 }
 
-const root = document.getElementById("builder");
-if (root) {
-  createRoot(root).render(<StrictMode><App workflowId={root.dataset.workflowId ?? ""} /></StrictMode>);
+const router = createBrowserRouter(
+  [
+    {
+      element: <Layout />,
+      errorElement: <CrashPage />,
+      children: [
+        { path: "/", element: <Dashboard /> },
+        { path: "/workflows", element: <Workflows /> },
+        { path: "/workflows/new", element: <WorkflowEditor /> },
+        { path: "/workflows/:id", element: <WorkflowDetail /> },
+        { path: "/workflows/:id/edit", element: <WorkflowEditor /> },
+        { path: "/runs", element: <Runs /> },
+        { path: "/runs/:id", element: <RunDetail /> },
+        { path: "/approvals", element: <Approvals /> },
+        { path: "*", element: <div className="p-10 text-slate-500">Page not found.</div> },
+      ],
+    },
+  ],
+  { basename: import.meta.env.BASE_URL.replace(/\/$/, "") },
+);
+
+/** Shows sign-in until the API accepts our session; any 401 later sends us back to it. */
+function App() {
+  const client = useQueryClient();
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session, staleTime: Infinity });
+  useEffect(() => {
+    const signedOut = () => client.setQueryData(["session"], false);
+    window.addEventListener(SIGNED_OUT, signedOut);
+    return () => window.removeEventListener(SIGNED_OUT, signedOut);
+  }, [client]);
+  if (session.isPending) return <Loading />;
+  if (!session.data) return <Login />;
+  return <RouterProvider router={router} />;
 }
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>
+  </StrictMode>,
+);
