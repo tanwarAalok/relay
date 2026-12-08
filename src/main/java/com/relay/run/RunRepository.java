@@ -8,8 +8,6 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface RunRepository extends JpaRepository<Run, String> {
 
-    List<Run> findTop50ByOrderByCreatedAtDesc();
-
     /** Newest first; a null filter matches everything. */
     @Query("""
             select r from Run r

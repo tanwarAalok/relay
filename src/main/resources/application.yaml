@@ -17,15 +17,6 @@ spring:
     # Local secrets, like a Node .env file: KEY=value lines, git-ignored. Optional, so CI and
     # production use real environment variables instead.
     import: optional:file:.env[.properties]
-  web:
-    resources:
-      chain:
-        strategy:
-          content:
-            # The builder bundle is served under a content hash (builder-<hash>.js), so a redeploy
-            # never runs a cached old copy; Thymeleaf's @{...} links pick up the hashed name.
-            enabled: true
-            paths: /console/builder/**
   jpa:
     # Never hold a DB connection open for the whole HTTP request (avoids lazy-loading surprises in views).
     open-in-view: false

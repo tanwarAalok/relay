@@ -95,10 +95,6 @@ public class RunService {
         return runs.search(workflowId, status, Limit.of(limit));
     }
 
-    public List<Run> recent() {
-        return runs.findTop50ByOrderByCreatedAtDesc();
-    }
-
     /** The run with its step trace, read in one transaction so both reflect the same moment. */
     @Transactional(readOnly = true)
     public RunResponse view(String runId) {

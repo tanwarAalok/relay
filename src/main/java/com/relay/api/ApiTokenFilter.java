@@ -19,8 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
  * request: the CSRF defence, on top of the SameSite=Strict cookie.
  *
  * <p>Not covered: {@code /hooks/**} (webhooks authenticate with the workflow's own secret)
- * {@code /actuator/health} (liveness probes), and {@code /console/**} and its assets, which use a
- * login session instead (see ConsoleAuth). One shared demo token covers the builder,
+ * {@code /actuator/health} (liveness probes), {@code /auth/session} (signing in) and the web app's
+ * own files under {@code /app/}. One shared demo token covers the builder,
  * operator and approver roles; per-user auth and roles would move this to Spring Security.
  */
 @Component
@@ -43,7 +43,7 @@ class ApiTokenFilter extends OncePerRequestFilter {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return path.startsWith("/hooks/") || path.equals("/actuator/health") || path.equals("/auth/session")
                 || path.startsWith("/actuator/health/")
-                || path.equals("/console") || path.startsWith("/console/") || path.startsWith("/webjars/");
+                || path.equals("/") || path.equals("/app") || path.startsWith("/app/");
     }
 
     @Override
