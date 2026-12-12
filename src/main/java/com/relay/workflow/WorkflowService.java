@@ -97,6 +97,19 @@ public class WorkflowService {
         return workflow;
     }
 
+    /**
+     * Deletes the workflow and, through the database's cascades, its runs, steps and approvals.
+     * Refused while a run is still going: cancel it first, so no worker is mid-step on deleted rows.
+     */
+    public void delete(String id) {
+        Workflow workflow = get(id);
+        if (workflows.hasActiveRuns(id)) {
+            throw new ConflictException("workflow_has_active_runs",
+                    "Workflow '" + id + "' has runs in progress; cancel them first");
+        }
+        workflows.delete(workflow);
+    }
+
     private static void requireDraftShape(JsonNode definition) {
         if (definition == null || !definition.isObject()) {
             throw new InvalidDefinitionException(

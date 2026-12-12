@@ -80,6 +80,31 @@ class WebAppApiTests extends ApiTestSupport {
     }
 
     @Test
+    void deletingAWorkflowRemovesItsRunsButNotWhileOneIsActive() {
+        String id = "wf_delete_" + UUID.randomUUID().toString().substring(0, 8);
+        post("/workflows", """
+                {"id": "%s", "name": "Delete me", "trigger": {"type": "manual"}, "entry": "gate",
+                 "nodes": [{"id": "gate", "type": "approval", "params": {"message": "ok?"}, "next": null}]}
+                """.formatted(id));
+        post("/workflows/" + id + "/publish", "");
+        String runId = json(post("/workflows/" + id + "/trigger", "{}")).path("run_id").asString();
+        worker.drain(); // now waiting for approval, with an approval row
+
+        assertThat(delete("/workflows/" + id)).hasStatus(HttpStatus.CONFLICT).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("workflow_has_active_runs");
+
+        assertThat(post("/runs/" + runId + "/cancel", "")).hasStatusOk();
+        assertThat(delete("/workflows/" + id)).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(get("/workflows/" + id)).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(get("/runs/" + runId)).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(delete("/workflows/" + id)).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    private MvcTestResult delete(String uri) {
+        return mvc.delete().uri(uri).header("Authorization", "Bearer relay-dev-token").exchange();
+    }
+
+    @Test
     void theCatalogIsPublishedForBuilders() {
         assertThat(get("/catalog")).hasStatusOk().bodyJson()
                 .extractingPath("$.nodes.condition.branches").asArray().containsExactly("on_true", "on_false");

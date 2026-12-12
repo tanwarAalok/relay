@@ -3,6 +3,7 @@ package com.relay.workflow;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,6 +55,13 @@ class WorkflowController {
     ValidationResult validate(@RequestBody JsonNode definition) {
         List<ValidationError> errors = service.validate(definition);
         return new ValidationResult(errors.isEmpty(), errors);
+    }
+
+    /** Deletes the workflow with its run history; 409 while any of its runs is still active. */
+    @DeleteMapping("/{id}")
+    ResponseEntity<Void> delete(@PathVariable String id) {
+        service.delete(id);
+        return ResponseEntity.noContent().build();
     }
 
     /** Validates the draft against the catalog and makes it the runnable definition. */
