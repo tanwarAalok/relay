@@ -299,6 +299,7 @@ unless the body names someone; the field always exists.
 | Method & path | Purpose |
 |---|---|
 | `GET /runs?workflow_id=&status=&limit=` | Runs newest first, summaries only (limit 1–200, default 50) |
+| `DELETE /workflows/{id}` | Deletes the workflow and its runs, steps and approvals (FK cascades); 409 `workflow_has_active_runs` while a run is queued, running or waiting |
 | `GET /catalog` | Node and trigger types with their params (builders render forms from it) |
 | `POST /workflows/validate` | The publish validator without saving: `{valid, errors}` |
 | `POST / GET / DELETE /auth/session` | Browser sign-in: trade the token for an HttpOnly, SameSite=Strict session cookie |
