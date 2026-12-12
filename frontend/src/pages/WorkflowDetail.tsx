@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { Pencil } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Trash2 } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router";
 import { api } from "../api";
 import { FlowView } from "../FlowView";
 import { duration, between, timeAgo } from "../format";
@@ -13,6 +13,15 @@ export function WorkflowDetail() {
   const workflow = useQuery({ queryKey: ["workflow", id], queryFn: () => api.workflow(id) });
   const runs = useQuery({ queryKey: ["runs", "workflow", id], queryFn: () => api.runs({ workflowId: id, limit: 20 }), refetchInterval: 3000 });
   const catalog = useCatalog();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => api.deleteWorkflow(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+      navigate("/workflows");
+    },
+  });
 
   if (workflow.error) return <Page title="Workflow"><ErrorNote error={workflow.error} /></Page>;
   if (!workflow.data || !catalog.data) return <Loading />;
@@ -29,8 +38,12 @@ export function WorkflowDetail() {
       actions={<>
         <Link to={`/workflows/${w.id}/edit`}><Button><Pencil className="size-4" /> Edit</Button></Link>
         {runnable && <RunButton workflowId={w.id} />}
+        <Button variant="danger" busy={remove.isPending} onClick={() => {
+          if (confirm(`Delete "${w.name}" and all of its run history? This can't be undone.`)) remove.mutate();
+        }}><Trash2 className="size-4" /> Delete</Button>
       </>}
     >
+      {remove.error && <ErrorNote error={remove.error} />}
       {w.has_draft && (
         <div className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
           This workflow has unpublished changes. Runs use the {w.published_definition ? "published version shown here" : "draft only after it's published"}.{" "}

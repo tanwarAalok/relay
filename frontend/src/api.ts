@@ -48,6 +48,7 @@ export const api = {
   validate: (definition: Definition) => call<{ valid: boolean; errors: ValidationError[] }>("POST", "/workflows/validate", definition),
   create: (definition: Definition) => call<Workflow>("POST", "/workflows", definition),
   save: (definition: Definition) => call<Workflow>("PUT", `/workflows/${id(definition.id)}`, definition),
+  deleteWorkflow: (workflowId: string) => call<void>("DELETE", `/workflows/${id(workflowId)}`),
   publish: (workflowId: string) => call<Workflow>("POST", `/workflows/${id(workflowId)}/publish`),
   trigger: (workflowId: string, input: unknown) =>
     call<{ run_id: string; status: RunStatus }>("POST", `/workflows/${id(workflowId)}/trigger`, { input }),
