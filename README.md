@@ -31,6 +31,35 @@ Gradle downloads Node and builds it into the jar, so you don't need Node to run 
 on the frontend with hot reload: `cd frontend && npm install && npm run dev`, then open
 <http://localhost:5173/app/> (it proxies `/api` to the Spring app on :8080).
 
+## Run with Docker
+
+```sh
+docker compose --profile app up --build
+```
+
+This starts the app, Postgres and the mock world as separate containers. Open
+<http://localhost:8080>. The app reads `RELAY_API_TOKEN` and `OPENROUTER_API_KEY` from `.env`
+if you have one.
+
+## Deploy for free (Render)
+
+1. Push the repo to GitHub. In Render, choose **New > Blueprint** and pick the repo.
+   `render.yaml` creates a free web service and a free Postgres database.
+2. When Render asks, paste `OPENROUTER_API_KEY`. You can leave it empty; then only `ai` steps
+   fail. Render generates `RELAY_API_TOKEN`; you can read it in the service's Environment tab.
+3. Open `https://<service>.onrender.com` and create an account.
+
+The deployed image bundles the mock world (the Dockerfile's `demo` target), so `notify` and
+order steps work without a second service. Free-plan limits:
+- The service sleeps after 15 idle minutes, and the first visit after that takes about a minute.
+- Render's free Postgres expires after 30 days. For a database that lasts, create a free one at
+  [Neon](https://neon.tech). Set `SPRING_DATASOURCE_URL` (as
+  `jdbc:postgresql://<host>/<db>?sslmode=require`), `SPRING_DATASOURCE_USERNAME` and
+  `SPRING_DATASOURCE_PASSWORD` on the service, and drop the `databases` block.
+
+The image runs on any container host the same way: set `PORT` if needed, plus either
+`DATABASE_URL` with `DB_USER`/`DB_PASSWORD`, or the `SPRING_DATASOURCE_*` variables.
+
 ## AI node credentials
 
 The `ai` node calls a model through [OpenRouter](https://openrouter.ai) (default

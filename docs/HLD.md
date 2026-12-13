@@ -314,6 +314,16 @@ flowchart LR
     w1 & w2 --> ext([External services, LLM])
 ```
 - Local development: `docker compose` runs Postgres; Spring Boot starts it automatically.
+- Container image: a multi-stage `Dockerfile` builds the jar (frontend included) on a JDK and
+  runs it on a JRE as a non-root user, with layered jar contents so a code change re-ships only
+  the application layer. The `prod` profile reads the port, database and secrets from the
+  environment and marks the session cookie Secure. `docker compose --profile app up` runs the
+  whole stack: app, Postgres and mock world as separate containers.
+- Free hosting (Render, `render.yaml`): one free web service plus one free Postgres. The
+  default `demo` image target bundles the mock world into the app container, because free
+  services sleep when idle and can't receive private traffic, so a separate mock world would be
+  asleep or unreachable when a run calls it. The JVM heap is sized from the container limit
+  (512 MB on the free plan; the app uses about 300 MB).
 - API and worker are the same artifact started in different modes, so they always agree on
   the schema and the code.
 - Workers scale horizontally: `SKIP LOCKED` lets several claim different runs without blocking.
