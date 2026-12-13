@@ -12,11 +12,12 @@ const NAV = [
 
 export function Layout() {
   const client = useQueryClient();
+  const user = useQuery({ queryKey: ["session"], queryFn: api.session, staleTime: Infinity });
   const pending = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 5000 });
   const signOut = async () => {
     await api.signOut();
     client.clear();
-    client.setQueryData(["session"], false);
+    client.setQueryData(["session"], null);
   };
   return (
     <div className="flex h-screen">
@@ -46,9 +47,17 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <button onClick={signOut} className="m-3 flex items-center gap-3 rounded-md px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
-          <LogOut className="size-4" /> Sign out
-        </button>
+        <div className="m-3 border-t border-slate-800 pt-3">
+          <div className="flex items-center gap-2 px-3 pb-2 text-sm text-slate-300">
+            <span className="grid size-6 place-items-center rounded-full bg-slate-700 text-xs font-semibold uppercase text-white">
+              {user.data?.[0]}
+            </span>
+            <span className="truncate">{user.data}</span>
+          </div>
+          <button onClick={signOut} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
+            <LogOut className="size-4" /> Sign out
+          </button>
+        </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet />

@@ -5,7 +5,7 @@ import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** The shared demo token. Checked by the API filter (bearer header) and the console login. */
+/** The platform API token for scripts and other services, sent as a bearer header. */
 @Component
 public class ApiToken {
 

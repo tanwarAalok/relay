@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import com.relay.user.UserService;
 import java.io.IOException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -19,15 +20,15 @@ import tools.jackson.databind.json.JsonMapper;
  * request: the CSRF defence, on top of the SameSite=Strict cookie.
  *
  * <p>Not covered: {@code /hooks/**} (webhooks authenticate with the workflow's own secret)
- * {@code /actuator/health} (liveness probes), {@code /auth/session} (signing in) and the web app's
- * own files under {@code /app/}. One shared demo token covers the builder,
- * operator and approver roles; per-user auth and roles would move this to Spring Security.
+ * {@code /actuator/health} (liveness probes), {@code /auth/session} and {@code /auth/signup}
+ * (signing in) and the web app's own files under {@code /app/}. A signed-in user's name is put on
+ * the request as {@link UserService#SIGNED_IN}. There are no roles: every account can build,
+ * operate and approve; roles would move this to Spring Security.
  */
 @Component
 class ApiTokenFilter extends OncePerRequestFilter {
 
     private static final String BEARER = "Bearer ";
-    static final String SIGNED_IN = "relay.signedIn";
     static final String CLIENT_HEADER = "X-Relay-Client";
 
     private final ApiToken token;
@@ -42,6 +43,7 @@ class ApiTokenFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return path.startsWith("/hooks/") || path.equals("/actuator/health") || path.equals("/auth/session")
+                || path.equals("/auth/signup")
                 || path.startsWith("/actuator/health/")
                 || path.equals("/") || path.equals("/app") || path.startsWith("/app/");
     }
@@ -55,7 +57,9 @@ class ApiTokenFilter extends OncePerRequestFilter {
             return;
         }
         HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute(SIGNED_IN) != null && request.getHeader(CLIENT_HEADER) != null) {
+        Object user = session == null ? null : session.getAttribute(UserService.SIGNED_IN);
+        if (user != null && request.getHeader(CLIENT_HEADER) != null) {
+            request.setAttribute(UserService.SIGNED_IN, user);
             chain.doFilter(request, response);
             return;
         }
@@ -63,6 +67,6 @@ class ApiTokenFilter extends OncePerRequestFilter {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         jsonMapper.writeValue(response.getOutputStream(),
-                ErrorResponse.of("unauthorized", "Missing or invalid bearer token"));
+                ErrorResponse.of("unauthorized", "Sign in, or send a valid bearer token"));
     }
 }

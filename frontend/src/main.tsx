@@ -58,7 +58,7 @@ function App() {
   const client = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, staleTime: Infinity });
   useEffect(() => {
-    const signedOut = () => client.setQueryData(["session"], false);
+    const signedOut = () => client.setQueryData(["session"], null);
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT, signedOut);
   }, [client]);

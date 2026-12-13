@@ -19,23 +19,54 @@ class WebAppApiTests extends ApiTestSupport {
     @Autowired
     RunWorker worker;
 
-    private MvcTestResult signIn(String token) {
-        return mvc.post().uri("/auth/session").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\": \"" + token + "\"}").exchange();
+    private MvcTestResult auth(String uri, String username, String password) {
+        return mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\": \"%s\", \"password\": \"%s\"}".formatted(username, password)).exchange();
     }
 
-    private MockHttpSession session() {
-        MvcTestResult result = signIn("relay-dev-token");
-        assertThat(result).hasStatusOk();
+    private static String newUsername() {
+        return "user_" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** Signs up a fresh account; the response carries its signed-in session. */
+    private MockHttpSession session(String username) {
+        MvcTestResult result = auth("/auth/signup", username, "correct horse");
+        assertThat(result).hasStatus(HttpStatus.CREATED);
         HttpSession session = result.getRequest().getSession(false);
         assertThat(session).isNotNull();
         return (MockHttpSession) session;
     }
 
+    private MockHttpSession session() {
+        return session(newUsername());
+    }
+
     @Test
-    void aWrongTokenDoesNotSignIn() {
-        assertThat(signIn("nope")).hasStatus(HttpStatus.UNAUTHORIZED).bodyJson()
-                .extractingPath("$.error.code").isEqualTo("invalid_token");
+    void anAccountSignsInWithItsPasswordOnly() {
+        String username = newUsername();
+        session(username);
+
+        assertThat(auth("/auth/session", username.toUpperCase(), "correct horse")).hasStatusOk().bodyJson()
+                .extractingPath("$.username").isEqualTo(username);
+        assertThat(auth("/auth/session", username, "wrong horse")).hasStatus(HttpStatus.UNAUTHORIZED).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("invalid_credentials");
+        // an unknown user gets the same answer, so it can't be told apart from a wrong password
+        assertThat(auth("/auth/session", newUsername(), "correct horse")).hasStatus(HttpStatus.UNAUTHORIZED).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("invalid_credentials");
+    }
+
+    @Test
+    void signUpRejectsTakenNamesAndWeakInput() {
+        String username = newUsername();
+        session(username);
+
+        assertThat(auth("/auth/signup", username, "another password")).hasStatus(HttpStatus.CONFLICT).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("username_taken");
+        assertThat(auth("/auth/signup", "a b", "correct horse")).hasStatus(HttpStatus.BAD_REQUEST).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("invalid_username");
+        assertThat(auth("/auth/signup", newUsername(), "short")).hasStatus(HttpStatus.BAD_REQUEST).bodyJson()
+                .extractingPath("$.error.code").isEqualTo("invalid_password");
+        assertThat(auth("/auth/signup", newUsername(), "x".repeat(73))).hasStatus(HttpStatus.BAD_REQUEST);
     }
 
     @Test

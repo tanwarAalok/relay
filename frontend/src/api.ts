@@ -28,7 +28,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   if (response.status === 204) return undefined as T;
   const json = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && path !== "/auth/session") window.dispatchEvent(new Event(SIGNED_OUT));
+    if (response.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event(SIGNED_OUT));
     const error = json?.error ?? {};
     throw new ApiError(error.message ?? `Request failed (${response.status})`, response.status, error.code ?? "error", error.details ?? []);
   }
@@ -37,9 +37,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 const id = encodeURIComponent;
 
+type Session = { signed_in: boolean; username: string };
+
 export const api = {
-  session: () => call<{ signed_in: boolean }>("GET", "/auth/session").then(() => true, () => false),
-  signIn: (token: string) => call<{ signed_in: boolean }>("POST", "/auth/session", { token }),
+  /** The signed-in username, or null. */
+  session: () => call<Session>("GET", "/auth/session").then((s) => s.username, () => null),
+  signIn: (username: string, password: string) => call<Session>("POST", "/auth/session", { username, password }),
+  signUp: (username: string, password: string) => call<Session>("POST", "/auth/signup", { username, password }),
   signOut: () => call<void>("DELETE", "/auth/session"),
 
   catalog: () => call<Catalog>("GET", "/catalog"),
