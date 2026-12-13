@@ -16,8 +16,9 @@ export function Layout() {
   const pending = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 5000 });
   const signOut = async () => {
     await api.signOut();
-    client.clear();
+    // keep the session query itself: App is subscribed to it, and clear() would orphan that subscription
     client.setQueryData(["session"], null);
+    client.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
   };
   return (
     <div className="flex h-screen">
