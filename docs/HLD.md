@@ -288,8 +288,12 @@ The rule behind all of these: **the model suggests, the engine decides.**
   workflow ids exist. ✅
 - **Secret hygiene:** secrets are write-only in the API (masked in responses; sending the mask
   back keeps the stored value) and stripped from run snapshots. ✅
-- **Web app:** signs in once with the same token and gets a session cookie (HttpOnly,
-  SameSite=Strict, never in URLs, re-issued at sign-in), so the token never lives in JavaScript.
+- **Web app accounts:** people sign up with a username and password. Only a BCrypt hash is
+  stored; an unknown username and a wrong password get the same error and take the same time,
+  so usernames can't be probed by sign-in. Signing in gives a session cookie (HttpOnly,
+  SameSite=Strict, never in URLs, re-issued at sign-in), and approvals record who decided.
+  Every account can build, operate and approve: roles are future work. No sign-in rate limit
+  yet (add one before exposing it publicly).
   The API accepts that session only with an `X-Relay-Client` header, which a cross-site page
   can't send: the CSRF defence. ✅
 - **Errors** never expose internals: unexpected failures return a generic 500 and are logged. ✅

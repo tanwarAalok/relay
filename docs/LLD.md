@@ -13,7 +13,7 @@ controller and DTOs; cross-cutting pieces live in `api` and `common`.
 com.relay
 ├── RelayApplication
 ├── api/          HTTP concerns shared by all features
-│   ├── ApiToken                the shared token, constant-time check (bearer filter + session sign-in)
+│   ├── ApiToken                the platform token for scripts, constant-time check
 │   ├── ApiTokenFilter          bearer-token check (servlet filter)
 │   ├── ApiExceptionHandler     domain exceptions → contract error body
 │   └── ErrorResponse           {"error": {message, code, details}}
@@ -53,7 +53,8 @@ com.relay
     ├── OutputSchemas            schema subset the API enforces; the rest is checked locally
     ├── TokenUsage, AiFailure    tokens billed per step, failed calls included
     └── AiProperties             relay.ai.* settings
-(api/ also holds SessionController: /auth/session sign-in for browsers, and WebAppConfig: serves /app/)
+(api/ also holds SessionController: sign-up and sign-in for browsers, and WebAppConfig: serves /app/)
+(user/ holds User, UserRepository and UserService: accounts with BCrypt password hashes)
 
 frontend/          the web app: React + TypeScript, Vite, React Router, TanStack Query, Tailwind
 ├── api.ts         typed client of the REST API (session cookie + X-Relay-Client header)
@@ -225,6 +226,16 @@ alter table steps add column approval_id text references approvals (id);
 alter table runs add column cancel_requested boolean not null default false;
 ```
 
+### 3.6 `users` ✅ (V8)
+```sql
+create table users (
+    id            text        primary key,       -- usr_<16 hex>
+    username      text        not null unique,   -- stored lowercase
+    password_hash text        not null,          -- BCrypt
+    created_at    timestamptz not null default now()
+);
+```
+
 ## 4. API specification
 
 Conventions: JSON with **snake_case** fields. Platform routes need
@@ -292,8 +303,8 @@ Approval item:
  "message": "Expense of $250 from dev1@example.com: Conference ticket", "status": "pending",
  "decided_by": null, "decided_at": null, "created_at": "…"}
 ```
-With one shared token there is no user identity, so `decided_by` defaults to `demo-approver`
-unless the body names someone; the field always exists.
+A signed-in user is always recorded as `decided_by` (the body can't override it). The bearer
+token has no user behind it, so a script may name the decider in the body, else `demo-approver`.
 
 ### 4.4 Endpoints for clients and the web app ✅
 | Method & path | Purpose |
@@ -302,7 +313,8 @@ unless the body names someone; the field always exists.
 | `DELETE /workflows/{id}` | Deletes the workflow and its runs, steps and approvals (FK cascades); 409 `workflow_has_active_runs` while a run is queued, running or waiting |
 | `GET /catalog` | Node and trigger types with their params (builders render forms from it) |
 | `POST /workflows/validate` | The publish validator without saving: `{valid, errors}` |
-| `POST / GET / DELETE /auth/session` | Browser sign-in: trade the token for an HttpOnly, SameSite=Strict session cookie |
+| `POST /auth/signup` | `{username, password}` → `201` and a session; `400 invalid_username` / `invalid_password`, `409 username_taken` |
+| `POST / GET / DELETE /auth/session` | Sign in with `{username, password}` (`401 invalid_credentials`), read the current user, sign out. The session is an HttpOnly, SameSite=Strict cookie |
 | `GET /app/**` | The web app; paths without a file extension get `index.html` (client-side routes) |
 
 A session authorizes an API call only together with the `X-Relay-Client` header. A cross-site page

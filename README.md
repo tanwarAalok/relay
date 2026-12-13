@@ -13,8 +13,9 @@ duplicating side effects, and never let model output skip a human approval.
 
 ## Web app
 
-`./gradlew bootRun`, then open <http://localhost:8080> and sign in with the API token
-(`relay-dev-token` unless you set `RELAY_API_TOKEN`). Start the mock world too
+`./gradlew bootRun`, then open <http://localhost:8080> and create an account (username and
+password). Scripts use the API token instead (`relay-dev-token` unless you set
+`RELAY_API_TOKEN`). Start the mock world too
 (`python scripts/mock_world.py`), so steps that notify or call HTTP have something to talk to.
 
 - **Dashboard:** what's running, waiting and failing, and approvals you can decide in place.
