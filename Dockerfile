@@ -37,6 +37,6 @@ FROM app AS demo
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
-COPY scripts/mock_world.py /app/mock_world.py
+COPY scripts/mock_world.py docker/mock_world_local.py /app/
 USER relay
 ENV MOCK_WORLD_URL=http://localhost:9210

@@ -9,8 +9,8 @@ if [ -n "$DATABASE_URL" ] && [ -z "$SPRING_DATASOURCE_URL" ]; then
 fi
 
 # The demo image bundles the mock external world; run it beside the app (no supervisor: demo only).
-if [ -f /app/mock_world.py ]; then
-  python3 -u /app/mock_world.py --port 9210 &
+if [ -f /app/mock_world_local.py ]; then
+  python3 -u /app/mock_world_local.py &
 fi
 
 exec java org.springframework.boot.loader.launch.JarLauncher "$@"
