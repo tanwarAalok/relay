@@ -68,6 +68,6 @@ export const api = {
   cancel: (runId: string) => call<{ status: RunStatus; cancel_requested: boolean }>("POST", `/runs/${id(runId)}/cancel`),
 
   approvals: (status = "pending") => call<Approval[]>("GET", `/approvals?status=${status}`),
-  approve: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/approve`, { decided_by: "web app" }),
-  reject: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/reject`, { decided_by: "web app" }),
+  approve: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/approve`),
+  reject: (approvalId: string) => call<Approval>("POST", `/approvals/${id(approvalId)}/reject`),
 };

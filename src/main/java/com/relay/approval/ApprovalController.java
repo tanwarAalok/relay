@@ -1,6 +1,7 @@
 package com.relay.approval;
 
 import com.relay.common.BadRequestException;
+import com.relay.user.UserService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,7 +18,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/approvals")
 class ApprovalController {
 
-    /** One shared demo token means no user identity; the decider can still be named in the body. */
+    /**
+     * The bearer token has no user behind it, so a script may name the decider in the body; this
+     * is the name when it doesn't. A signed-in user is always recorded as themselves.
+     */
     static final String DEFAULT_DECIDER = "demo-approver";
 
     private final ApprovalService service;
@@ -36,16 +41,21 @@ class ApprovalController {
     }
 
     @PostMapping("/{id}/approve")
-    ApprovalView approve(@PathVariable String id, @RequestBody(required = false) Decision decision) {
-        return ApprovalView.from(service.decide(id, true, decider(decision)));
+    ApprovalView approve(@PathVariable String id, @RequestBody(required = false) Decision decision,
+                         @RequestAttribute(name = UserService.SIGNED_IN, required = false) String user) {
+        return ApprovalView.from(service.decide(id, true, decider(user, decision)));
     }
 
     @PostMapping("/{id}/reject")
-    ApprovalView reject(@PathVariable String id, @RequestBody(required = false) Decision decision) {
-        return ApprovalView.from(service.decide(id, false, decider(decision)));
+    ApprovalView reject(@PathVariable String id, @RequestBody(required = false) Decision decision,
+                        @RequestAttribute(name = UserService.SIGNED_IN, required = false) String user) {
+        return ApprovalView.from(service.decide(id, false, decider(user, decision)));
     }
 
-    private static String decider(Decision decision) {
+    private static String decider(String user, Decision decision) {
+        if (user != null) {
+            return user;
+        }
         return decision == null || decision.decidedBy() == null || decision.decidedBy().isBlank()
                 ? DEFAULT_DECIDER : decision.decidedBy();
     }

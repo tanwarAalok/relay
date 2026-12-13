@@ -70,6 +70,28 @@ class WebAppApiTests extends ApiTestSupport {
     }
 
     @Test
+    void anApprovalRecordsTheSignedInUser() {
+        String username = newUsername();
+        MockHttpSession session = session(username);
+        String id = "wf_who_" + UUID.randomUUID().toString().substring(0, 8);
+        post("/workflows", """
+                {"id": "%s", "name": "Who", "trigger": {"type": "manual"}, "entry": "gate",
+                 "nodes": [{"id": "gate", "type": "approval", "params": {"message": "ok?"}, "next": null}]}
+                """.formatted(id));
+        post("/workflows/" + id + "/publish", "");
+        String runId = json(post("/workflows/" + id + "/trigger", "{}")).path("run_id").asString();
+        worker.drain();
+        String approvalId = json(get("/runs/" + runId)).at("/steps/0/approval_id").asString();
+
+        // the body can't claim to be someone else
+        assertThat(mvc.post().uri("/approvals/" + approvalId + "/approve").session(session)
+                .header("X-Relay-Client", "web").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decided_by\": \"the-ceo\"}")).hasStatusOk().bodyJson()
+                .extractingPath("$.decided_by").isEqualTo(username);
+        worker.drain();
+    }
+
+    @Test
     void aSessionWorksOnlyWithTheClientHeader() {
         MockHttpSession session = session();
 
