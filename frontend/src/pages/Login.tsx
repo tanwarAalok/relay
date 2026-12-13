@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
 import { Button, ErrorNote } from "../ui";
@@ -13,6 +13,11 @@ export function Login() {
   const client = useQueryClient();
   const submit = useMutation({
     mutationFn: () => (mode === "signIn" ? api.signIn(username, password) : api.signUp(username, password)),
+    onSuccess: (session) => client.setQueryData(["session"], session.username),
+  });
+  const demoUser = useQuery({ queryKey: ["demo-user"], queryFn: api.demoUser, staleTime: Infinity }).data;
+  const demo = useMutation({
+    mutationFn: api.signInAsDemo,
     onSuccess: (session) => client.setQueryData(["session"], session.username),
   });
   const signingUp = mode === "signUp";
@@ -54,6 +59,17 @@ export function Login() {
         <Button type="submit" variant="primary" className="w-full py-2" busy={submit.isPending} disabled={!username || !password}>
           {signingUp ? "Create account" : "Sign in"}
         </Button>
+        {demoUser && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" />
+            </div>
+            <ErrorNote error={demo.error} />
+            <Button type="button" className="w-full py-2" busy={demo.isPending} onClick={() => demo.mutate()}>
+              Try the demo (no sign-up)
+            </Button>
+          </>
+        )}
         <p className="text-center text-sm text-slate-500">
           {signingUp ? "Already have an account?" : "New to Relay?"}{" "}
           <button type="button" onClick={switchMode} className="font-medium text-indigo-600 hover:underline">

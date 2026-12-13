@@ -44,6 +44,9 @@ export const api = {
   session: () => call<Session>("GET", "/auth/session").then((s) => s.username, () => null),
   signIn: (username: string, password: string) => call<Session>("POST", "/auth/session", { username, password }),
   signUp: (username: string, password: string) => call<Session>("POST", "/auth/signup", { username, password }),
+  // the demo account's name when this deployment offers the demo sign-in, else null
+  demoUser: () => call<{ username: string }>("GET", "/auth/demo").then((d) => d.username, () => null),
+  signInAsDemo: () => call<Session>("POST", "/auth/demo"),
   signOut: () => call<void>("DELETE", "/auth/session"),
 
   catalog: () => call<Catalog>("GET", "/catalog"),
