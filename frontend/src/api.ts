@@ -45,7 +45,12 @@ export const api = {
   signIn: (username: string, password: string) => call<Session>("POST", "/auth/session", { username, password }),
   signUp: (username: string, password: string) => call<Session>("POST", "/auth/signup", { username, password }),
   // the demo account's name when this deployment offers the demo sign-in, else null
-  demoUser: () => call<{ username: string }>("GET", "/auth/demo").then((d) => d.username, () => null),
+  // (only a 404 means "no demo"; other failures, like a server still waking up, are retried)
+  demoUser: () =>
+    call<{ username: string }>("GET", "/auth/demo").then(
+      (d) => d.username,
+      (e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; },
+    ),
   signInAsDemo: () => call<Session>("POST", "/auth/demo"),
   signOut: () => call<void>("DELETE", "/auth/session"),
 
