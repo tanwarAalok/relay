@@ -4,7 +4,9 @@ A durable workflow engine where AI can make judgment calls but can't break the r
 Workflows run step by step in the background, survive worker crashes without
 duplicating side effects, and never let model output skip a human approval.
 
-> 🚧 Work in progress.
+**Live demo: <https://relay-3lqd.onrender.com>**. Click **Try the demo** on the sign-in page to
+look around without signing up; it signs you in to a shared `demo` account. The demo runs on a
+free plan: after 15 idle minutes it sleeps, and the first visit takes about a minute to wake it.
 
 ## Design documents
 
@@ -47,7 +49,8 @@ if you have one.
    `render.yaml` creates a free web service and a free Postgres database.
 2. When Render asks, paste `OPENROUTER_API_KEY`. You can leave it empty; then only `ai` steps
    fail. Render generates `RELAY_API_TOKEN`; you can read it in the service's Environment tab.
-3. Open `https://<service>.onrender.com` and create an account.
+3. Open `https://<service>.onrender.com` and create an account, or click **Try the demo**
+   (`RELAY_DEMO_USER` names the shared account; leave it unset to hide the button).
 
 The deployed image bundles the mock world (the Dockerfile's `demo` target), so `notify` and
 order steps work without a second service. Free-plan limits:

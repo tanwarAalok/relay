@@ -294,6 +294,9 @@ The rule behind all of these: **the model suggests, the engine decides.**
   SameSite=Strict, never in URLs, re-issued at sign-in), and approvals record who decided.
   Every account can build, operate and approve: roles are future work. No sign-in rate limit
   yet (add one before exposing it publicly).
+  The hosted demo turns on a shared `demo` account (`relay.demo-user`) behind a one-click
+  button. It has a random password nobody knows, so there's no password to publish. Anyone can
+  use it, so treat everything in it as public.
   The API accepts that session only with an `X-Relay-Client` header, which a cross-site page
   can't send: the CSRF defence. ✅
 - **Errors** never expose internals: unexpected failures return a generic 500 and are logged. ✅

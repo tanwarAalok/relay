@@ -314,6 +314,7 @@ token has no user behind it, so a script may name the decider in the body, else 
 | `GET /catalog` | Node and trigger types with their params (builders render forms from it) |
 | `POST /workflows/validate` | The publish validator without saving: `{valid, errors}` |
 | `POST /auth/signup` | `{username, password}` → `201` and a session; `400 invalid_username` / `invalid_password`, `409 username_taken` |
+| `GET / POST /auth/demo` | Only when `relay.demo-user` is set (the hosted demo), else `404`: GET names the shared demo account, POST signs in to it (created on first use with a random password nobody knows) |
 | `POST / GET / DELETE /auth/session` | Sign in with `{username, password}` (`401 invalid_credentials`), read the current user, sign out. The session is an HttpOnly, SameSite=Strict cookie |
 | `GET /app/**` | The web app; paths without a file extension get `index.html` (client-side routes) |
 
