@@ -35,6 +35,7 @@ public abstract class ApiTestSupport {
         registry.add("relay.ai.base-url", WORLD::url); // the fake answers /chat/completions
         registry.add("relay.ai.api-key", () -> "test-key");
         registry.add("relay.api-token", () -> "relay-dev-token"); // not whatever a developer's .env holds
+        registry.add("relay.demo-user", () -> "demo");
     }
 
     @Autowired

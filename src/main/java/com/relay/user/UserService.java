@@ -5,6 +5,7 @@ import com.relay.common.ConflictException;
 import com.relay.common.UnauthorizedException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -46,6 +47,22 @@ public class UserService {
             users.saveAndFlush(new User(name, encoder.encode(password)));
         } catch (DataIntegrityViolationException e) { // the unique index, also under a concurrent sign-up
             throw new ConflictException("username_taken", "That username is taken");
+        }
+        return name;
+    }
+
+    /**
+     * The shared demo account behind the web app's "Try the demo" button: created on first use
+     * with a random password nobody knows, so the only way in is the demo sign-in itself.
+     */
+    public String demoAccount(String username) {
+        String name = normalise(username);
+        if (users.findByUsername(name).isEmpty()) {
+            try {
+                signUp(name, UUID.randomUUID().toString());
+            } catch (ConflictException e) {
+                // another request created it first
+            }
         }
         return name;
     }

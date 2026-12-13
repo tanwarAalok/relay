@@ -42,6 +42,20 @@ class WebAppApiTests extends ApiTestSupport {
     }
 
     @Test
+    void theDemoButtonSignsIntoTheSharedAccount() {
+        assertThat(mvc.get().uri("/auth/demo")).hasStatusOk().bodyJson()
+                .extractingPath("$.username").isEqualTo("demo");
+
+        MvcTestResult first = mvc.post().uri("/auth/demo").exchange();
+        assertThat(first).hasStatusOk().bodyJson().extractingPath("$.username").isEqualTo("demo");
+        assertThat(mvc.post().uri("/auth/demo").exchange()).hasStatusOk(); // the account is reused
+
+        HttpSession session = first.getRequest().getSession(false);
+        assertThat(mvc.get().uri("/workflows").session((MockHttpSession) session).header("X-Relay-Client", "web"))
+                .hasStatusOk();
+    }
+
+    @Test
     void anAccountSignsInWithItsPasswordOnly() {
         String username = newUsername();
         session(username);

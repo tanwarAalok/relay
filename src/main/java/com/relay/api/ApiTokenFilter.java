@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
  * request: the CSRF defence, on top of the SameSite=Strict cookie.
  *
  * <p>Not covered: {@code /hooks/**} (webhooks authenticate with the workflow's own secret)
- * {@code /actuator/health} (liveness probes), {@code /auth/session} and {@code /auth/signup}
+ * {@code /actuator/health} (liveness probes), {@code /auth/session}, {@code /auth/signup} and {@code /auth/demo}
  * (signing in) and the web app's own files under {@code /app/}. A signed-in user's name is put on
  * the request as {@link UserService#SIGNED_IN}. There are no roles: every account can build,
  * operate and approve; roles would move this to Spring Security.
@@ -43,7 +43,7 @@ class ApiTokenFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return path.startsWith("/hooks/") || path.equals("/actuator/health") || path.equals("/auth/session")
-                || path.equals("/auth/signup")
+                || path.equals("/auth/signup") || path.equals("/auth/demo")
                 || path.startsWith("/actuator/health/")
                 || path.equals("/") || path.equals("/app") || path.startsWith("/app/");
     }

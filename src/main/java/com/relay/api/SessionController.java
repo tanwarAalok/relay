@@ -1,8 +1,10 @@
 package com.relay.api;
 
+import com.relay.common.NotFoundException;
 import com.relay.user.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,6 +16,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Accounts for the web app: sign up or sign in with a username and password, and get an HttpOnly
  * session cookie. Scripts and other services keep using the bearer token.
+ *
+ * <p>With {@code relay.demo-user} set (the hosted demo), anyone can also sign in as that shared
+ * account with one click; no password is published.
  */
 @RestController
 class SessionController {
@@ -24,10 +29,16 @@ class SessionController {
     record SessionView(boolean signedIn, String username) {
     }
 
-    private final UserService users;
+    record DemoView(String username) {
+    }
 
-    SessionController(UserService users) {
+    private final UserService users;
+    /** Blank: no demo sign-in. */
+    private final String demoUser;
+
+    SessionController(UserService users, @Value("${relay.demo-user:}") String demoUser) {
         this.users = users;
+        this.demoUser = demoUser;
     }
 
     @PostMapping("/auth/signup")
@@ -39,6 +50,24 @@ class SessionController {
     @PostMapping("/auth/session")
     SessionView signIn(@RequestBody Credentials body, HttpServletRequest request) {
         return startSession(request, users.authenticate(body.username(), body.password()));
+    }
+
+    /** Whether this deployment offers the demo sign-in (the web app shows its button only then). */
+    @GetMapping("/auth/demo")
+    DemoView demo() {
+        return new DemoView(requireDemoUser());
+    }
+
+    @PostMapping("/auth/demo")
+    SessionView demoSignIn(HttpServletRequest request) {
+        return startSession(request, users.demoAccount(requireDemoUser()));
+    }
+
+    private String requireDemoUser() {
+        if (demoUser.isBlank()) {
+            throw new NotFoundException("No demo account on this deployment");
+        }
+        return demoUser;
     }
 
     /** 200 when signed in, 401 otherwise: lets the web app decide whether to show the sign-in page. */
