@@ -26,6 +26,18 @@ class WebAppServingTests extends ApiTestSupport {
     }
 
     @Test
+    void theShellIsNeverCachedButHashedAssetsAre() {
+        var shell = mvc.get().uri("/app/runs/run_123").exchange().getResponse();
+        assertThat(shell.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(shell.getHeader("Last-Modified")).isNull();
+
+        String asset = body("/app/runs/run_123").replaceAll("(?s).*?/app/(assets/[^\"]+\\.js).*", "$1");
+        var file = mvc.get().uri("/app/" + asset).exchange().getResponse();
+        assertThat(file.getStatus()).isEqualTo(200);
+        assertThat(file.getHeader("Cache-Control")).contains("max-age=31536000", "immutable");
+    }
+
+    @Test
     void aMissingAssetIsA404NotTheShell() {
         assertThat(mvc.get().uri("/app/assets/missing.js")).hasStatus(HttpStatus.NOT_FOUND);
     }
