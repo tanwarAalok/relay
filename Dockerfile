@@ -4,7 +4,8 @@
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /src
 # Wrapper and build scripts first, so the Gradle download is cached until they change.
-COPY gradlew settings.gradle build.gradle ./
+COPY --chmod=755 gradlew ./
+COPY settings.gradle build.gradle ./
 COPY gradle gradle
 RUN ./gradlew --no-daemon --version
 COPY frontend frontend
