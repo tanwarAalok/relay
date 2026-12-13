@@ -26,6 +26,9 @@ services:
       # the API token for scripts; read it in the dashboard when you need it
       - key: RELAY_API_TOKEN
         generateValue: true
+      # the "Try the demo" button signs visitors in as this shared account
+      - key: RELAY_DEMO_USER
+        value: demo
       # optional: without it every step but `ai` works
       - key: OPENROUTER_API_KEY
         sync: false
