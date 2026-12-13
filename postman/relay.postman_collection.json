@@ -1,0 +1,1440 @@
+{
+  "info": {
+    "name": "Relay API",
+    "description": "Every Relay endpoint, in an order that runs end to end (Collection Runner or `newman run`).\n\nSet `base_url` (default `http://localhost:8080`) and `token` (`relay-dev-token` locally; on Render, the generated `RELAY_API_TOKEN`). Requests use the bearer token unless they say otherwise. Scripts store run, workflow and approval ids in collection variables for the next request.\n\nErrors always look like `{\"error\": {\"code\", \"message\", \"details\"?}}`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "token",
+      "value": "relay-dev-token"
+    },
+    {
+      "key": "username",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": "postman-pass-1"
+    },
+    {
+      "key": "new_workflow_id",
+      "value": ""
+    },
+    {
+      "key": "new_run_id",
+      "value": ""
+    },
+    {
+      "key": "run_id",
+      "value": ""
+    },
+    {
+      "key": "runaway_run_id",
+      "value": ""
+    },
+    {
+      "key": "expense_run_id",
+      "value": ""
+    },
+    {
+      "key": "triage_run_id",
+      "value": ""
+    },
+    {
+      "key": "approval_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "description": "Open endpoint used by load balancers and Render's health check.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/actuator/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "No auth. `UP` once the app and its database are ready.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Accounts (browser session)",
+      "description": "How the web app signs in. Postman keeps the session cookie like a browser does. A session only authorizes API calls together with the `X-Relay-Client` header (the CSRF defence), so these requests send it. The rest of the collection uses the bearer token instead.",
+      "item": [
+        {
+          "name": "Sign up",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/signup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "signup"
+              ]
+            },
+            "description": "`201` and a session cookie. Username: 3-32 of `a-z 0-9 _ . -` (stored lowercase). Password: 8 chars to 72 bytes. Errors: `400 invalid_username` / `invalid_password`, `409 username_taken`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// a fresh name each time, so the request can be re-run",
+                  "pm.collectionVariables.set('username', 'api_user_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "pm.test('signed in', () => pm.expect(pm.response.json().signed_in).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Who am I",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/session",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "session"
+              ]
+            },
+            "description": "`200 {signed_in, username}` with a session, `401` without.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('same user', () => pm.expect(pm.response.json().username).to.eql(pm.collectionVariables.get('username')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approvals with the session (no token)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/approvals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals"
+              ]
+            },
+            "description": "Any API route works with session cookie + `X-Relay-Client`. Remove the header and it's `401`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign out",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/session",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "session"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204 or 200', () => pm.expect(pm.response.code).to.be.oneOf([204, 200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/session",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "session"
+              ]
+            },
+            "description": "Errors: `401 invalid_credentials`, the same for an unknown user and a wrong password.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in with a wrong password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/session",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "session"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"not-the-password\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign out (end)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Relay-Client",
+                "value": "web"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/session",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "session"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204 or 200', () => pm.expect(pm.response.code).to.be.oneOf([204, 200]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Catalog",
+      "description": "",
+      "item": [
+        {
+          "name": "Node and trigger catalog",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/catalog",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "catalog"
+              ]
+            },
+            "description": "Every node type and trigger type with its params; the builder renders its forms from this."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Workflows",
+      "description": "Create a draft, validate it, publish it, run it, delete it. Webhook secrets come back masked as `********`.",
+      "item": [
+        {
+          "name": "List workflows",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/workflows",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get a workflow",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/workflows/wf_expense_approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "wf_expense_approval"
+              ]
+            },
+            "description": "Full workflow: published and draft definitions, version, status."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Validate a definition (invalid)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows/validate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "validate"
+              ]
+            },
+            "description": "Dry-run of the publish validator, nothing saved: `{valid, errors}`. This one has a bad entry, missing params and a dangling `next`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"wf_broken\",\n  \"name\": \"Broken\",\n  \"trigger\": {\n    \"type\": \"manual\"\n  },\n  \"entry\": \"missing\",\n  \"nodes\": [\n    {\n      \"id\": \"a\",\n      \"type\": \"notify\",\n      \"params\": {},\n      \"next\": \"nowhere\"\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('reports every problem', () => pm.expect(pm.response.json().valid).to.be.false);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a workflow (draft)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows"
+              ]
+            },
+            "description": "`201` + `Location`, status `draft`. Errors: `409 workflow_exists`, `422 invalid_definition`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{new_workflow_id}}\",\n  \"name\": \"Order shipped notice\",\n  \"description\": \"Created from the API collection: one manual step that emails the customer.\",\n  \"trigger\": {\"type\": \"manual\"},\n  \"entry\": \"tell_customer\",\n  \"nodes\": [\n    {\n      \"id\": \"tell_customer\",\n      \"type\": \"notify\",\n      \"params\": {\n        \"channel\": \"email\",\n        \"to\": \"{{trigger.body.customer_email}}\",\n        \"subject\": \"Your order shipped\",\n        \"message\": \"Order {{trigger.body.order_id}} is on its way.\"\n      },\n      \"next\": null\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('new_workflow_id', 'wf_api_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update the draft",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows/{{new_workflow_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "{{new_workflow_id}}"
+              ]
+            },
+            "description": "Replaces the draft; the published version keeps running until you publish.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{new_workflow_id}}\",\n  \"name\": \"Order shipped notice (v2)\",\n  \"description\": \"Created from the API collection: one manual step that emails the customer.\",\n  \"trigger\": {\"type\": \"manual\"},\n  \"entry\": \"tell_customer\",\n  \"nodes\": [\n    {\n      \"id\": \"tell_customer\",\n      \"type\": \"notify\",\n      \"params\": {\n        \"channel\": \"email\",\n        \"to\": \"{{trigger.body.customer_email}}\",\n        \"subject\": \"Your order shipped\",\n        \"message\": \"Order {{trigger.body.order_id}} is on its way.\"\n      },\n      \"next\": null\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publish",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/workflows/{{new_workflow_id}}/publish",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "{{new_workflow_id}}",
+                "publish"
+              ]
+            },
+            "description": "Runs the full validator; `422` with its error codes if anything's wrong. Publishing with no draft is a no-op."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Run it",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows/{{new_workflow_id}}/trigger",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "{{new_workflow_id}}",
+                "trigger"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {\n    \"order_id\": \"ord_2001\",\n    \"customer_email\": \"maya@example.com\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('new_run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete it",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/workflows/{{new_workflow_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "{{new_workflow_id}}"
+              ]
+            },
+            "description": "Deletes the workflow with its runs, steps and approvals. `409 workflow_has_active_runs` while a run is still going."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000); // the worker picks runs up within a second; give it time to reach the approval"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204 or 200', () => pm.expect(pm.response.code).to.be.oneOf([204, 200]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Runs",
+      "description": "`wf_slow_fulfillment` is manual and waits 20 s in a durable delay, which makes it good for watching and cancelling.",
+      "item": [
+        {
+          "name": "Trigger a manual run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows/wf_slow_fulfillment/trigger",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "wf_slow_fulfillment",
+                "trigger"
+              ]
+            },
+            "description": "`202 {run_id, status: queued}` + `Location: /runs/{id}`. Errors: `409 workflow_not_published`, `400 invalid_input`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {\n    \"order_id\": \"ord_2003\",\n    \"customer_email\": \"lena@example.com\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get a run (with step trace)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{run_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "runs",
+                "{{run_id}}"
+              ]
+            },
+            "description": "Status, current node, every step's input/output/attempts/idempotency key, the definition snapshot."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000); // the worker picks runs up within a second; give it time to reach the approval"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs?workflow_id=wf_slow_fulfillment&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "runs"
+              ],
+              "query": [
+                {
+                  "key": "workflow_id",
+                  "value": "wf_slow_fulfillment"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Newest first. All filters are optional; add `status` (one of queued, running, waiting_approval, succeeded, failed, cancelled)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel a run",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{run_id}}/cancel",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "runs",
+                "{{run_id}}",
+                "cancel"
+              ]
+            },
+            "description": "`200` cancelled now, or `202 {cancel_requested: true}` if a worker holds it. `409 run_already_finished`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200 or 202', () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Runaway run (stopped by the step cap)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/workflows/wf_runaway/trigger",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "workflows",
+                "wf_runaway",
+                "trigger"
+              ]
+            },
+            "description": "Loops forever by design; `limits.max_steps` fails it with `step_cap_exceeded`. Get it a few seconds later to see.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {}\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('runaway_run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Webhooks",
+      "description": "External systems start webhook workflows with the workflow's secret in `X-Relay-Secret`; no token. The body becomes `trigger.body`.",
+      "item": [
+        {
+          "name": "Large expense (pauses for approval)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Secret",
+                "value": "whsec_expense_774"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/hooks/wf_expense_approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "hooks",
+                "wf_expense_approval"
+              ]
+            },
+            "description": "Over $100, so the run stops at `finance_gate` in `waiting_approval`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employee_email\": \"dev1@example.com\",\n  \"amount_usd\": 250,\n  \"description\": \"Conference ticket\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('expense_run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Small expense (auto-approved)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Secret",
+                "value": "whsec_expense_774"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/hooks/wf_expense_approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "hooks",
+                "wf_expense_approval"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employee_email\": \"dev2@example.com\",\n  \"amount_usd\": 40,\n  \"description\": \"Team lunch\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Secret",
+                "value": "wrong"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/hooks/wf_expense_approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "hooks",
+                "wf_expense_approval"
+              ]
+            },
+            "description": "`401 invalid_secret`. A draft-only or unknown workflow is `404`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employee_email\": \"dev2@example.com\",\n  \"amount_usd\": 40,\n  \"description\": \"Team lunch\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Support ticket (AI triage)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Secret",
+                "value": "whsec_triage_501"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/hooks/wf_support_triage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "hooks",
+                "wf_support_triage"
+              ]
+            },
+            "description": "Needs `OPENROUTER_API_KEY` on the server; without it the run fails with `ai_not_configured`. A refund request pauses at `refund_gate`; get the run to see the model's classification and token use.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"ord_2002\",\n  \"customer_email\": \"arjun@example.com\",\n  \"message\": \"The bluetooth speaker stopped working after two days. I want my money back please.\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('triage_run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Approvals",
+      "description": "Approve or reject the large expense from folder 5. With the bearer token the body may name the decider; a signed-in user is always recorded instead.",
+      "item": [
+        {
+          "name": "Pending approvals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/approvals?status=pending",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending"
+                }
+              ]
+            },
+            "description": "`status`: pending (default), approved, rejected, closed."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000); // the worker picks runs up within a second; give it time to reach the approval"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const mine = pm.response.json().find(a => a.run_id === pm.collectionVariables.get('expense_run_id'));",
+                  "pm.test('the expense run is waiting', () => pm.expect(mine).to.exist);",
+                  "if (mine) pm.collectionVariables.set('approval_id', mine.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get an approval",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/approvals/{{approval_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals",
+                "{{approval_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/approvals/{{approval_id}}/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals",
+                "{{approval_id}}",
+                "approve"
+              ]
+            },
+            "description": "The run resumes from the gate. `409 approval_already_decided` the second time.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decided_by\": \"finance-lead\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve again (conflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/approvals/{{approval_id}}/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals",
+                "{{approval_id}}",
+                "approve"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The approved run finished",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{expense_run_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "runs",
+                "{{expense_run_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000); // the worker picks runs up within a second; give it time to reach the approval"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('succeeded', () => pm.expect(pm.response.json().status).to.eql('succeeded'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another large expense (to reject)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Relay-Secret",
+                "value": "whsec_expense_774"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/hooks/wf_expense_approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "hooks",
+                "wf_expense_approval"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employee_email\": \"dev1@example.com\",\n  \"amount_usd\": 250,\n  \"description\": \"Conference ticket\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.expect(pm.response.code).to.be.oneOf([202]));",
+                  "pm.collectionVariables.set('expense_run_id', pm.response.json().run_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find its approval",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/approvals?status=pending",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000); // the worker picks runs up within a second; give it time to reach the approval"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const mine = pm.response.json().find(a => a.run_id === pm.collectionVariables.get('expense_run_id'));",
+                  "if (mine) pm.collectionVariables.set('approval_id', mine.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/approvals/{{approval_id}}/reject",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approvals",
+                "{{approval_id}}",
+                "reject"
+              ]
+            },
+            "description": "The run ends `cancelled` with `approval_rejected`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decided_by\": \"finance-lead\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
