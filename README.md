@@ -31,15 +31,6 @@ Gradle downloads Node and builds it into the jar, so you don't need Node to run 
 on the frontend with hot reload: `cd frontend && npm install && npm run dev`, then open
 <http://localhost:5173/app/> (it proxies `/api` to the Spring app on :8080).
 
-## Try the API without the web app
-
-Import [`postman/relay.postman_collection.json`](postman/relay.postman_collection.json) into
-Postman, Insomnia or Bruno. It covers every endpoint, in an order that runs end to end: sign
-up, build and publish a workflow, run it, start webhooks, approve and reject. Scripts carry
-ids from one request to the next. Set the collection variables `base_url` (default
-`http://localhost:8080`) and `token` (your `RELAY_API_TOKEN`; `relay-dev-token` by default). To
-run it from the command line: `npx newman run postman/relay.postman_collection.json`.
-
 ## Run with Docker
 
 ```sh
