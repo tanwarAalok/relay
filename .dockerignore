@@ -1,0 +1,12 @@
+# Only what the image build needs goes into the context; never secrets.
+.env
+.git
+.gradle
+.vite
+build
+interview-notes
+verification
+docs
+**/node_modules
+frontend/dist
+*.md
