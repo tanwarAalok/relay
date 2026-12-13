@@ -8,6 +8,8 @@ import { useCatalog } from "../hooks";
 import { RunButton } from "../RunDialog";
 import { Button, Card, Empty, ErrorNote, Loading, Page, StatusBadge, Table, Tag, cell } from "../ui";
 
+const BACK = { to: "/workflows", label: "Workflows" };
+
 export function WorkflowDetail() {
   const { id = "" } = useParams();
   const workflow = useQuery({ queryKey: ["workflow", id], queryFn: () => api.workflow(id) });
@@ -23,7 +25,7 @@ export function WorkflowDetail() {
     },
   });
 
-  if (workflow.error) return <Page title="Workflow"><ErrorNote error={workflow.error} /></Page>;
+  if (workflow.error) return <Page title="Workflow" back={BACK}><ErrorNote error={workflow.error} /></Page>;
   if (!workflow.data || !catalog.data) return <Loading />;
   const w = workflow.data;
   const definition = w.published_definition ?? w.draft_definition!;
@@ -33,6 +35,7 @@ export function WorkflowDetail() {
 
   return (
     <Page
+      back={BACK}
       title={<span className="flex items-center gap-3">{w.name} <StatusBadge status={w.status} /></span>}
       subtitle={<><span className="font-mono">{w.id}</span>{w.description && <> · {w.description}</>}</>}
       actions={<>

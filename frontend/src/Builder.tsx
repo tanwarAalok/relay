@@ -4,7 +4,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useMemo, useState } from "react";
 import { ApiError, api } from "./api";
-import { Button, StatusBadge } from "./ui";
+import { BackLink, Button, StatusBadge } from "./ui";
 import { CanvasContext, StepNode } from "./StepNode";
 import { ParamField } from "./ParamField";
 import { edge, nextId, renameNode, toDefinition, toGraph, type StepNode as StepNodeType } from "./graph";
@@ -21,7 +21,8 @@ type Meta = Omit<Definition, "nodes" | "layout" | "entry">;
 type Status = { kind: "ok" | "error" | "busy"; text: string; errors?: ValidationError[] } | null;
 
 /** The canvas editor. {@code onSaved} runs after the first save of a new workflow, with its id. */
-export function Builder({ catalog, workflow, onSaved }: { catalog: Catalog; workflow: Workflow | null; onSaved: (id: string) => void }) {
+export function Builder({ catalog, workflow, back, onSaved }:
+  { catalog: Catalog; workflow: Workflow | null; back: { to: string; label: string }; onSaved: (id: string) => void }) {
   const initial: Definition = workflow?.draft_definition ?? workflow?.published_definition ?? {
     id: "", name: "", trigger: { type: "manual" }, entry: "", nodes: [],
   };
@@ -141,6 +142,8 @@ export function Builder({ catalog, workflow, onSaved }: { catalog: Catalog; work
       <div className="flex h-full flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
+            <BackLink {...back} />
+            <span className="h-5 w-px bg-slate-200" />
             <strong className="truncate">{meta.name || "Untitled workflow"}</strong>
             <code className="text-xs text-slate-400">{meta.id || "no id yet"}</code>
             <StatusBadge status={published ? "published" : "draft"} />

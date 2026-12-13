@@ -9,6 +9,8 @@ import { useCatalog, useDecision, useWorkflowNames } from "../hooks";
 import { TERMINAL, type Step } from "../types";
 import { Button, Card, ErrorNote, Json, Loading, Page, StatusBadge, Tag } from "../ui";
 
+const BACK = { to: "/runs", label: "Runs" };
+
 export function RunDetail() {
   const { id = "" } = useParams();
   const client = useQueryClient();
@@ -30,7 +32,7 @@ export function RunDetail() {
   });
   const [selected, setSelected] = useState<string | null>(null);
 
-  if (run.error) return <Page title="Run"><ErrorNote error={run.error} /></Page>;
+  if (run.error) return <Page title="Run" back={BACK}><ErrorNote error={run.error} /></Page>;
   if (!run.data || !catalog.data) return <Loading />;
   const r = run.data;
   const finished = TERMINAL.includes(r.status);
@@ -39,6 +41,7 @@ export function RunDetail() {
 
   return (
     <Page
+      back={BACK}
       title={<span className="flex items-center gap-3">{name(r.workflow_id)} <StatusBadge status={r.status} /></span>}
       subtitle={<span className="font-mono">{r.run_id}</span>}
       actions={!finished && (

@@ -1,5 +1,6 @@
-import { LoaderCircle } from "lucide-react";
+import { ArrowLeft, LoaderCircle } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { Link } from "react-router";
 
 const VARIANTS = {
   primary: "bg-indigo-600 text-white hover:bg-indigo-500 shadow-sm",
@@ -75,10 +76,20 @@ export function Card({ title, actions, children, className = "", padded = true }
   );
 }
 
-export function Page({ title, subtitle, actions, children }:
-  { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/** "← Workflows": the way back up from a detail page. */
+export function BackLink({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-600">
+      <ArrowLeft className="size-4" /> {label}
+    </Link>
+  );
+}
+
+export function Page({ title, subtitle, actions, back, children }:
+  { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: { to: string; label: string }; children: ReactNode }) {
   return (
     <div className="mx-auto max-w-7xl px-6 py-6">
+      {back && <div className="mb-3"><BackLink {...back} /></div>}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-slate-900">{title}</h1>

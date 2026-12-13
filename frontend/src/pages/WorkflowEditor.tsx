@@ -22,6 +22,7 @@ export function WorkflowEditor() {
     <Builder
       catalog={catalog.data}
       workflow={workflow.data ?? null}
+      back={id ? { to: `/workflows/${id}`, label: "Workflow" } : { to: "/workflows", label: "Workflows" }}
       onSaved={(savedId) => {
         client.invalidateQueries({ queryKey: ["workflows"] });
         client.invalidateQueries({ queryKey: ["workflow", savedId] });
