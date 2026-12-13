@@ -1,0 +1,21 @@
+# Container / hosted settings (the Docker image turns this profile on).
+server:
+  # Hosts like Render choose the port.
+  port: ${PORT:8080}
+  # TLS ends at the host's proxy; trust its X-Forwarded-* headers for scheme and client address.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+spring:
+  datasource:
+    # Either set SPRING_DATASOURCE_URL/USERNAME/PASSWORD (Neon, Supabase, any JDBC URL),
+    # or the parts below, which is what the Render blueprint passes from its database.
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:relay}
+    username: ${DB_USER:relay}
+    password: ${DB_PASSWORD:relay}
+    hikari:
+      # free Postgres plans allow few connections; Relay needs only a handful
+      maximum-pool-size: 5

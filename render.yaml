@@ -1,0 +1,40 @@
+# Render Blueprint: free hosting for the demo (New > Blueprint, pick this repo).
+# One web service (the app with the mock world bundled, the Dockerfile's default `demo` target)
+# and one free Postgres. Free limits: 512 MB RAM, sleeps after 15 idle minutes (about a minute
+# to wake), and the free database expires after 30 days; for a lasting one see the README.
+services:
+  - type: web
+    name: relay
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-db
+          property: connectionString
+      - key: DB_USER
+        fromDatabase:
+          name: relay-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: relay-db
+          property: password
+      # the API token for scripts; read it in the dashboard when you need it
+      - key: RELAY_API_TOKEN
+        generateValue: true
+      # the "Try the demo" button signs visitors in as this shared account
+      - key: RELAY_DEMO_USER
+        value: demo
+      # optional: without it every step but `ai` works
+      - key: OPENROUTER_API_KEY
+        sync: false
+
+databases:
+  - name: relay-db
+    plan: free
+    databaseName: relay
+    user: relay

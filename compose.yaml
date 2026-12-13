@@ -1,0 +1,50 @@
+# Local infrastructure. `./gradlew bootRun` starts only Postgres (Spring Boot's docker-compose
+# support skips services in a profile). The whole stack in containers:
+#   docker compose --profile app up --build      then open http://localhost:8080
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay
+    ports:
+      - "5432:5432"
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/, so mount the parent.
+      - relay-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  mock-world:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: docker/mock-world.Dockerfile
+    ports:
+      - "9210:9210"
+
+  relay:
+    profiles: [app]
+    build:
+      context: .
+      target: app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-world:
+        condition: service_started
+    environment:
+      MOCK_WORLD_URL: http://mock-world:9210
+      # plain http on localhost, so the session cookie can't be Secure-only here
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
+      RELAY_API_TOKEN: ${RELAY_API_TOKEN:-relay-dev-token}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ports:
+      - "8080:8080"
+
+volumes:
+  relay-pgdata:

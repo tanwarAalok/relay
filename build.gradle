@@ -1,0 +1,82 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.0'
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'com.github.node-gradle.node' version '7.1.0'
+}
+
+group = 'com.relay'
+version = '0.0.1-SNAPSHOT'
+description = 'Durable AI workflow orchestrator'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.security:spring-security-crypto'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    implementation 'com.networknt:json-schema-validator:3.0.9'
+    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-flyway-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Tests run in UTC like the app (RelayApplication.main sets it; tests don't go through main).
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    jvmArgs '-Duser.timezone=UTC'
+}
+
+// The web app (React) lives in frontend/. Gradle downloads its own Node, builds it with the
+// locked dependencies, and ships it inside the jar, served at /app/.
+node {
+    download = true
+    version = '22.16.0'
+    nodeProjectDir = file('frontend')
+}
+
+tasks.named('npmInstall') {
+    args = ['--no-audit', '--no-fund']
+}
+
+def buildFrontend = tasks.register('buildFrontend', com.github.gradle.node.npm.task.NpmTask) {
+    dependsOn 'npmInstall'
+    args = ['run', 'build']
+    inputs.dir('frontend/src')
+    inputs.files('frontend/package.json', 'frontend/package-lock.json', 'frontend/vite.config.ts', 'frontend/tsconfig.json', 'frontend/index.html')
+    outputs.dir(layout.buildDirectory.dir('frontend'))
+}
+
+def testFrontend = tasks.register('testFrontend', com.github.gradle.node.npm.task.NpmTask) {
+    dependsOn 'npmInstall'
+    args = ['test']
+    inputs.dir('frontend/src')
+}
+
+tasks.named('processResources') {
+    from(buildFrontend) { into 'static/app' }
+}
+
+tasks.named('check') { dependsOn testFrontend }
+

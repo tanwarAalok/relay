@@ -1,4 +1,4 @@
-# Capstone pack defaults
+# Python and OS artifacts
 __pycache__/
 .DS_Store
 *.sqlite
@@ -18,9 +18,15 @@ out/
 
 # Local env & secrets
 .env
+!.env.example
 *.local.*
 
 # Source PDFs / references kept outside the repo
 *.pdf
-!docs/Relay-One-Pager.pdf
 *.jpeg
+
+# Private interview prep (never committed)
+interview-notes/
+
+# Frontend (built into build/frontend by Gradle)
+frontend/node_modules/

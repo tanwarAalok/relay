@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/* React Flow styles itself with light-dark(); the app is light-only. */
+.react-flow { color-scheme: light; }
+
+/* Step cards on a canvas (the builder and the run graph) */
+.step { width: 220px; box-sizing: border-box; padding: 8px 10px 14px; background: #fff; border: 1px solid #cbd5e1;
+  border-top-width: 4px; border-radius: 8px; font-size: 13px; box-shadow: 0 1px 2px rgb(0 0 0 / .06); transition: opacity .2s; }
+.step.selected { box-shadow: 0 0 0 2px #4f46e5; }
+.step.invalid { box-shadow: 0 0 0 2px #fda4af; }
+.step-head { display: flex; gap: 6px; align-items: center; }
+.step-type { font-weight: 600; flex: 1; }
+.step-id { font-family: ui-monospace, monospace; color: #475569; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
+.branch-labels { display: flex; justify-content: space-around; font-size: 10px; color: #64748b; margin-top: 4px; }
+.handle-on_true { background: #16a34a !important; }
+.handle-on_false { background: #dc2626 !important; }
+.react-flow__handle { width: 10px; height: 10px; }
+/* One colour per step kind, shared by the palette and the canvas */
+.step-http_request { border-color: #0ea5e9; }
+.step-condition { border-color: #a855f7; }
+.step-delay { border-color: #64748b; }
+.step-notify { border-color: #22c55e; }
+.step-ai { border-color: #f59e0b; }
+.step-approval { border-color: #ef4444; }
+.step-order_action { border-color: #b91c1c; }
+/* Run graph: what happened at each step */
+.step.unvisited { opacity: .45; }
+.step.run-succeeded { background: #f0fdf4; }
+.step.run-failed { background: #fff1f2; box-shadow: 0 0 0 2px #fda4af; }
+.step.run-running { background: #eff6ff; box-shadow: 0 0 0 2px #93c5fd; }
+.step.run-waiting { background: #fffbeb; box-shadow: 0 0 0 2px #fcd34d; }
+
+/* Builder inspector fields */
+.field { display: block; margin: 12px 0; }
+.field.inline { display: flex; gap: 6px; align-items: center; }
+.field-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: #334155; }
+.field input:not([type=checkbox]), .field select, .field textarea { width: 100%; box-sizing: border-box; padding: 6px 8px;
+  border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; font-size: 13px; background: #fff; }
+.field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid #c7d2fe; border-color: #6366f1; }
+.field input:disabled { background: #f1f5f9; color: #64748b; }
+.field textarea.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+.help { display: block; color: #64748b; font-size: 12px; margin-top: 3px; }
+.field-error { display: block; color: #be123c; font-size: 12px; margin-top: 3px; }
+.req { color: #e11d48; }
+.hint { color: #64748b; font-weight: 400; font-family: ui-monospace, monospace; }
